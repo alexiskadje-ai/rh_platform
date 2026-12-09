@@ -1,13 +1,14 @@
 import Image from "next/image";
-import { COMPANY_NAME, COMPANY_SHORT } from "@/lib/company";
+import { COMPANY_NAME } from "@/lib/company";
 import { cn } from "@/lib/utils";
 
 const MARK = "/brand/pes-mark.png";
+const WORDMARK = "/brand/pes-rh-wordmark.jpg";
 
 const SIZE = {
-  sm: { box: "size-9", px: 36, text: "text-base sm:text-lg", gap: "gap-2" },
-  md: { box: "size-11", px: 44, text: "text-lg sm:text-xl", gap: "gap-2.5" },
-  lg: { box: "size-14", px: 56, text: "text-xl sm:text-2xl", gap: "gap-3" },
+  sm: { box: "size-9", px: 36, wordmark: "h-10 w-auto", wordW: 76, wordH: 40 },
+  md: { box: "size-11", px: 44, wordmark: "h-[3.35rem] w-auto", wordW: 126, wordH: 67 },
+  lg: { box: "size-14", px: 56, wordmark: "h-20 w-auto", wordW: 152, wordH: 80 },
 } as const;
 
 export function BrandMark({
@@ -41,7 +42,6 @@ export function BrandMark({
 }
 
 export function BrandLogo({
-  variant = "color",
   size = "md",
   className,
   priority = false,
@@ -53,29 +53,27 @@ export function BrandLogo({
   priority?: boolean;
   markOnly?: boolean;
 }) {
-  const white = variant === "white";
   const scale = SIZE[size];
 
-  return (
-    <span className={cn("inline-flex items-center", scale.gap, className)}>
-      <BrandMark
-        size={size}
-        priority={priority}
-        className={cn(white && "ring-primary-foreground/25 shadow-[0_8px_24px_rgba(0,0,0,0.25)]")}
-      />
-      {markOnly ? (
+  if (markOnly) {
+    return (
+      <span className={cn("inline-flex items-center", className)}>
+        <BrandMark size={size} priority={priority} />
         <span className="sr-only">{COMPANY_NAME}</span>
-      ) : (
-        <span
-          className={cn(
-            "font-display tracking-tight",
-            scale.text,
-            white ? "text-primary-foreground" : "text-primary",
-          )}
-        >
-          {COMPANY_SHORT}
-        </span>
-      )}
+      </span>
+    );
+  }
+
+  return (
+    <span className={cn("inline-flex items-center", className)}>
+      <Image
+        src={WORDMARK}
+        alt={COMPANY_NAME}
+        width={scale.wordW}
+        height={scale.wordH}
+        priority={priority}
+        className={cn("rounded-md object-contain object-left", scale.wordmark)}
+      />
     </span>
   );
 }

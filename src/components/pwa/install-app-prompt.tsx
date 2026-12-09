@@ -115,7 +115,7 @@ export function InstallAppPrompt() {
             alt=""
             width={56}
             height={56}
-            className="size-14 shrink-0 rounded-2xl shadow-[0_8px_20px_rgba(4,41,99,0.18)] ring-1 ring-primary/10"
+            className="size-14 shrink-0 rounded-full bg-[#042963] object-cover shadow-[0_8px_20px_rgba(4,41,99,0.18)]"
             priority
           />
           <div className="min-w-0 flex-1">
