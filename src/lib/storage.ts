@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { setDefaultResultOrder } from "node:dns";
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -44,6 +45,8 @@ function getS3() {
   }
   if (!client) {
     const { endpoint, accessKeyId, secretAccessKey, region } = s3Config();
+    // This network's IPv6 route to R2 aborts the TLS handshake. IPv4 succeeds.
+    setDefaultResultOrder("ipv4first");
     client = new S3Client({
       region,
       endpoint,
