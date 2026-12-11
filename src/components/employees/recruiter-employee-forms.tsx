@@ -95,7 +95,7 @@ export function DocumentAttachForm({ employeeId }: { employeeId: string }) {
           ))}
         </select>
       </div>
-      <FileUrlField name="fileUrl" folder="employees/documents" label="Fichier" />
+      <FileUrlField name="fileUrl" folder="employees/documents" label="Fichier" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
       {state.message ? <p className="text-sm text-primary">{state.message}</p> : null}
       <SubmitButton>Joindre</SubmitButton>
     </form>

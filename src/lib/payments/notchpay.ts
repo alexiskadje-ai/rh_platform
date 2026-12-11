@@ -398,8 +398,8 @@ export async function beginMobileMoneyCharge(input: {
   }
 
   const charged = await chargeMobileMoney(channel, gatewayReference, walletPhone);
-  await db.payment.update({
-    where: { id: payment.id },
+  await db.payment.updateMany({
+    where: { id: payment.id, status: { in: ["pending", "processing"] } },
     data: {
       gateway: PaymentGateway.NOTCHPAY,
       gatewayReference,

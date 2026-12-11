@@ -30,7 +30,6 @@ import { BrandMark } from "@/components/layout/brand-logo";
 import { logout } from "@/server/actions/auth";
 import { ROLE_HOME } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
-import { FadeIn } from "@/components/motion/reveal";
 import { cn } from "@/lib/utils";
 import type { Role } from "@prisma/client";
 
@@ -49,6 +48,7 @@ const LINKS: Record<Role, { href: string; label: string; icon: LucideIcon; secti
     { href: "/admin/contenu-site/services", label: "Services", icon: Briefcase, section: "Contenu du site" },
     { href: "/admin/contenu-site/parametres", label: "Textes et coordonnées", icon: FileText, section: "Contenu du site" },
     { href: "/settings/security", label: "Sécurité / 2FA", icon: Shield, section: "Compte" },
+    { href: "/settings/donnees", label: "Mes données", icon: FileText, section: "Compte" },
   ],
   RECRUITER: [
     { href: "/company", label: "Tableau de bord", icon: LayoutDashboard, section: "Recrutement" },
@@ -57,6 +57,7 @@ const LINKS: Record<Role, { href: string; label: string; icon: LucideIcon; secti
     { href: "/company/conseiller", label: "Conseiller RH", icon: Sparkles, section: "Recrutement" },
     { href: "/company/utilisateurs", label: "Utilisateurs internes", icon: Users, section: "Compte" },
     { href: "/settings/security", label: "Sécurité / 2FA", icon: Shield, section: "Compte" },
+    { href: "/settings/donnees", label: "Mes données", icon: FileText, section: "Compte" },
   ],
   CANDIDATE: [
     { href: "/candidate", label: "Tableau de bord", icon: LayoutDashboard, section: "Parcours" },
@@ -68,6 +69,7 @@ const LINKS: Record<Role, { href: string; label: string; icon: LucideIcon; secti
     { href: "/candidate/formations", label: "Mes formations", icon: GraduationCap, section: "Opportunités" },
     { href: "/candidate/achats", label: "Mes achats", icon: ShoppingCart, section: "Opportunités" },
     { href: "/settings/security", label: "Sécurité / 2FA", icon: Shield, section: "Compte" },
+    { href: "/settings/donnees", label: "Mes données", icon: FileText, section: "Compte" },
   ],
   EMPLOYEE: [
     { href: "/employee", label: "Tableau de bord", icon: LayoutDashboard, section: "Mon poste" },
@@ -80,6 +82,7 @@ const LINKS: Record<Role, { href: string; label: string; icon: LucideIcon; secti
     { href: "/employee/formations", label: "Mes formations", icon: GraduationCap, section: "Équipe" },
     { href: "/employee/achats", label: "Mes achats", icon: ShoppingCart, section: "Compte" },
     { href: "/settings/security", label: "Sécurité / 2FA", icon: Shield, section: "Compte" },
+    { href: "/settings/donnees", label: "Mes données", icon: FileText, section: "Compte" },
   ],
 };
 
@@ -258,7 +261,7 @@ export function DashboardShell({
         </div>
       </aside>
       <section className="min-w-0 flex-1">
-        <FadeIn>{children}</FadeIn>
+        {children}
       </section>
     </div>
     </div>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { plainText } from "@/lib/security/plain-text";
 import { COURSE_CATEGORIES } from "@/lib/constants";
 
 const moduleSchema = z.object({
@@ -20,7 +21,7 @@ const questionSchema = z
 
 export const courseSchema = z.object({
   title: z.string().trim().min(1, "Titre obligatoire."),
-  description: z.string().trim().min(1, "Description obligatoire."),
+  description: z.string().trim().min(1, "Description obligatoire.").transform(plainText),
   category: z.enum(COURSE_CATEGORIES),
   price: z.coerce.number().int().min(0),
   passingScore: z.coerce.number().int().min(0).max(100).default(70),

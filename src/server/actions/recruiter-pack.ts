@@ -12,6 +12,7 @@ import {
 import { db } from "@/lib/db";
 import { requireOnboardingRecruiter } from "@/lib/recruiter-onboarding";
 import { PAYMENT_STATUS, markPaymentFailed } from "@/lib/payments/confirm";
+import { clientSafeMessage } from "@/lib/security/public-error";
 import { beginMobileMoneyCharge, resolveMobileMoneyProvider } from "@/lib/payments/notchpay";
 import { createCheckoutSession, isStripeConfigured } from "@/lib/payments/stripe";
 import { applyMomoStatus, applyNotchpayStatus, applyStripeStatus } from "@/lib/payments/sync";
@@ -21,6 +22,8 @@ import {
   parseRecruiterPackReference,
 } from "@/lib/recruiter-pack-reference";
 import { fieldErrorsFromZod } from "@/lib/users";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 import { phoneSchema } from "@/lib/validations/auth";
 import { recruiterPackCheckoutSchema } from "@/lib/validations/recruiter-pack";
 
@@ -45,6 +48,11 @@ export async function startRecruiterPackPayment(
   formData: FormData,
 ): Promise<RecruiterPackPaymentState> {
   const user = await requireOnboardingRecruiter();
+  const payLimit = await consumePair(LIMITS.payment, [
+    `pay:ip:${await clientIpFromHeaders()}`,
+    `pay:user:${user.id}`,
+  ]);
+  if (!payLimit.ok) return { message: rateLimitMessage(payLimit.retryAfterSec) };
   const company = user.company;
   const subscription = company.recruiterSubscription;
   if (
@@ -76,17 +84,17 @@ export async function startRecruiterPackPayment(
       provider = resolveMobileMoneyProvider(phoneParsed.data);
     } catch (error) {
       return {
-        message:
-          error instanceof Error
-            ? error.message
-            : "Ce numéro n'est ni MTN MoMo (67) ni Orange Money (69).",
+        message: clientSafeMessage(
+          error,
+          "Ce numéro n'est ni MTN MoMo (67) ni Orange Money (69).",
+        ),
       };
     }
     phone = phoneParsed.data;
   }
 
   if (provider === "CARD" && !isStripeConfigured()) {
-    return { message: "Stripe n'est pas configuré. Renseignez STRIPE_SECRET_KEY." };
+    return { message: "Le paiement par carte est indisponible." };
   }
 
   const amount = resolvePackPrice(tier, cycle);
@@ -105,6 +113,8 @@ export async function startRecruiterPackPayment(
             ? PaymentProvider.ORANGE_MONEY
             : PaymentProvider.CARD,
       amount,
+      currency: "XAF",
+      plan: `${tier}:${cycle}`,
       status: PAYMENT_STATUS.pending,
       reference,
       phone,
@@ -164,7 +174,7 @@ export async function startRecruiterPackPayment(
 
     return { message: "Moyen de paiement inconnu." };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Impossible d'initier le paiement.";
+    const message = clientSafeMessage(error, "Impossible d'initier le paiement.");
     await markPaymentFailed(payment.id, message);
     return { message, status: PAYMENT_STATUS.failed };
   }
@@ -199,7 +209,7 @@ export async function refreshRecruiterPackPayment(
     return {
       status: payment.status,
       reference: payment.reference,
-      message: error instanceof Error ? error.message : "Statut de paiement indisponible.",
+      message: clientSafeMessage(error, "Statut de paiement indisponible."),
     };
   }
 }

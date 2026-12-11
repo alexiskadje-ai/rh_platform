@@ -3,8 +3,11 @@
 import { ConversationKind, Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { plainText } from "@/lib/security/plain-text";
 import { requireAdmin, requireCandidate, requireRecruiter, requireUser } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 
 export type MessagingActionState = {
   ok?: boolean;
@@ -16,8 +19,14 @@ const messageSchema = z.object({
     .string()
     .trim()
     .min(1, "Message vide.")
-    .max(2000, "Message trop long (2 000 caractères max)."),
-});
+    .max(2000, "Message trop long (2 000 caractères max).")
+    .transform(plainText),
+}).strict();
+
+async function limitMessages(userId: string) {
+  const ip = await clientIpFromHeaders();
+  return consumePair(LIMITS.message, [`msg:ip:${ip}`, `msg:user:${userId}`]);
+}
 
 async function assertGoldCompany(companyId: string) {
   const sub = await db.recruiterSubscription.findUnique({
@@ -86,6 +95,8 @@ export async function sendApplicationMessage(
   if (conversation.isClosed) return { message: "Cette conversation est fermée." };
 
   const user = await requireUser();
+  const limited = await limitMessages(user.id);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
   await db.message.create({
     data: {
       conversationId: conversation.id,
@@ -127,6 +138,9 @@ export async function sendAdvisorMessage(
   const conversation = await ensureAdvisorConversation(companyId);
   if (conversation.isClosed) return { message: "Cette conversation est fermée." };
 
+  const limited = await limitMessages(user.id);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
+
   await db.message.create({
     data: {
       conversationId: conversation.id,
@@ -149,10 +163,10 @@ export async function loadApplicationThread(applicationId: string) {
     include: {
       sender: { select: { id: true, firstName: true, lastName: true, role: true } },
     },
-    orderBy: { createdAt: "asc" },
-    take: 200,
+    orderBy: { createdAt: "desc" },
+    take: LIMITS.maxPageSize,
   });
-  return { conversation, messages };
+  return { conversation, messages: messages.reverse() };
 }
 
 export async function loadAdvisorThread(companyId: string) {
@@ -162,10 +176,10 @@ export async function loadAdvisorThread(companyId: string) {
     include: {
       sender: { select: { id: true, firstName: true, lastName: true, role: true } },
     },
-    orderBy: { createdAt: "asc" },
-    take: 200,
+    orderBy: { createdAt: "desc" },
+    take: LIMITS.maxPageSize,
   });
-  return { conversation, messages };
+  return { conversation, messages: messages.reverse() };
 }
 
 /** Liste des fils conseiller pour l'admin. */

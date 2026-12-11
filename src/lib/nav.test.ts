@@ -46,6 +46,7 @@ describe("nav variants", () => {
       "Mes achats",
       "Notifications",
       "Paramètres",
+      "Mes données",
     ]);
     expect(recruiterSpaceLinks().map((item) => item.label)).toEqual([
       "Offres publiées",
@@ -54,6 +55,7 @@ describe("nav variants", () => {
       "Conseiller RH",
       "Utilisateurs internes",
       "Sécurité / 2FA",
+      "Mes données",
     ]);
   });
 

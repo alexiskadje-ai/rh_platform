@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { generateEmbedding } from "@/lib/ai/embeddings";
 import { KNOWLEDGE_MIN_SCORE, KNOWLEDGE_TOP_K } from "@/lib/chatbot/config";
+import { vectorLiteral } from "@/lib/security/sql";
 
 export type KnowledgeMatch = {
   id: string;
@@ -10,7 +11,7 @@ export type KnowledgeMatch = {
 };
 
 function toVectorLiteral(values: number[]) {
-  return `[${values.join(",")}]`;
+  return vectorLiteral(values);
 }
 
 /** Crée le chunk (id cuid via Prisma) puis pousse le vecteur, que Prisma ne sait pas écrire. */

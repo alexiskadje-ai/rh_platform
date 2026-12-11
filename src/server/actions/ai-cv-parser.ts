@@ -11,13 +11,14 @@ import {
   isMistralRateLimitError,
   MISTRAL_PARSE_MODEL,
   mistralContentToText,
-  mistralErrorMessage,
   parseMistralJsonObject,
 } from "@/lib/ai/mistral";
 import { consumeAiQuota } from "@/lib/ai/rate-limit";
 import { refreshCandidateEmbedding } from "@/lib/ai/embeddings";
 import { readUploadBuffer, saveBuffer } from "@/lib/storage";
 import { assertSafeCvUpload } from "@/lib/upload-guard";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 import { parsedCvSchema, type ParsedCv } from "@/lib/validations/cv-parse";
 
 export type ParseCvState = {
@@ -29,6 +30,13 @@ export type ParseCvState = {
 
 export async function parseCv(fileUrl: string): Promise<ParseCvState> {
   const { user } = await requireCandidate();
+  const owned = await db.candidate.findUnique({
+    where: { userId: user.id },
+    select: { cvUrl: true },
+  });
+  if (!owned?.cvUrl || fileUrl !== owned.cvUrl) {
+    return { message: "CV introuvable." };
+  }
 
   const client = getMistral();
   if (!client) {
@@ -79,14 +87,12 @@ export async function parseCv(fileUrl: string): Promise<ParseCvState> {
     await logAiCall({ userId: user.id, kind: AiCallKind.PARSE_CV, ok: true });
     return { ok: true, data: parsed.data, cvUrl: fileUrl };
   } catch (error) {
-    if (isMistralRateLimitError(error)) {
-      console.error("[ai] 429 rate limit Mistral (PARSE_CV)");
-    }
+    console.error("[ai] parsing CV", error);
     await logAiCall({
       userId: user.id,
       kind: AiCallKind.PARSE_CV,
       ok: false,
-      message: mistralErrorMessage(error),
+      message: "Parsing impossible.",
     });
     if (isMistralRateLimitError(error)) {
       return {
@@ -102,12 +108,17 @@ export async function parseCvFromUpload(
   _prev: ParseCvState,
   formData: FormData,
 ): Promise<ParseCvState> {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
   const uploaded = formData.get("cv");
+  if (uploaded instanceof File && uploaded.size > 0) {
+    const ip = await clientIpFromHeaders();
+    const limited = await consumePair(LIMITS.upload, [`upload:ip:${ip}`, `upload:user:${user.id}`]);
+    if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
+  }
   let fileUrl = candidate.cvUrl ?? undefined;
   if (uploaded instanceof File && uploaded.size > 0) {
     const bytes = Buffer.from(await uploaded.arrayBuffer());
-    const unsafe = assertSafeCvUpload(uploaded, bytes);
+    const unsafe = await assertSafeCvUpload(bytes);
     if (unsafe) return { message: unsafe };
     fileUrl = await saveBuffer("cv", uploaded.name, bytes, "application/pdf");
     await db.candidate.update({
@@ -116,7 +127,14 @@ export async function parseCvFromUpload(
     });
   }
   if (!fileUrl) {
-    return { message: "Ajoutez un CV PDF à analyser." };
+    return { message: "Ajoutez un CV PDF ou DOCX." };
+  }
+  if (fileUrl.endsWith(".docx")) {
+    return {
+      cvUrl: fileUrl,
+      message:
+        "DOCX enregistré. La lecture automatique lit les PDF : saisissez le profil manuellement.",
+    };
   }
   return parseCv(fileUrl);
 }

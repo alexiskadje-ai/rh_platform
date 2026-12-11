@@ -9,7 +9,11 @@ import { notify } from "@/lib/notifications";
 import { db } from "@/lib/db";
 import { hashPassword, generateToken } from "@/lib/crypto";
 import { fieldErrorsFromZod } from "@/lib/users";
-import { createPresignedUpload } from "@/lib/storage";
+import { isStoredFileRef, storedKey } from "@/lib/security/file-ref";
+import { UploadRejected } from "@/lib/security/uploads";
+import { saveUpload } from "@/lib/storage";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 import {
   DEFAULT_WORK_DAYS,
   DEFAULT_WORK_END,
@@ -193,33 +197,40 @@ async function requireCompanyStaff() {
   return user;
 }
 
+async function uploadLimited(userId: string) {
+  const ip = await clientIpFromHeaders();
+  const result = await consumePair(LIMITS.upload, [`upload:ip:${ip}`, `upload:user:${userId}`]);
+  return result.ok ? null : rateLimitMessage(result.retryAfterSec);
+}
+
 export async function presignPrivateFile(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireCompanyStaff();
+  const staff = await requireCompanyStaff();
+  const blocked = await uploadLimited(staff.id);
+  if (blocked) return { message: blocked };
   const folder = String(formData.get("folder") ?? "employees/documents");
   const allowed = ["employees/documents", "leaves", "absences"];
   if (!allowed.includes(folder)) return { message: "Dossier invalide." };
-  const filename = String(formData.get("filename") ?? "document");
-  const contentType = String(formData.get("contentType") ?? "application/octet-stream");
-  const signed = await createPresignedUpload({ folder, filename, contentType });
-  return {
-    ok: true,
-    mode: signed.mode,
-    uploadUrl: signed.uploadUrl,
-    fileUrl: signed.fileUrl,
-  };
+  return { message: "Déposez le fichier pour vérification." };
 }
 
 export async function uploadLocalFile(formData: FormData): Promise<ActionState> {
-  await requireCompanyStaff();
+  const staff = await requireCompanyStaff();
+  const blocked = await uploadLimited(staff.id);
+  if (blocked) return { message: blocked };
   const folder = String(formData.get("folder") ?? "employees/documents");
+  const allowed = ["employees/documents", "leaves", "absences"];
+  if (!allowed.includes(folder)) return { message: "Dossier invalide." };
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { message: "Fichier manquant." };
-  const { saveUpload } = await import("@/lib/storage");
-  const fileUrl = await saveUpload(folder, file);
-  return { ok: true, fileUrl };
+  try {
+    const fileUrl = await saveUpload(folder, file);
+    return { ok: true, fileUrl };
+  } catch (error) {
+    return { message: error instanceof UploadRejected ? error.message : "Fichier refusé." };
+  }
 }
 
 export async function attachEmployeeDocument(
@@ -231,6 +242,9 @@ export async function attachEmployeeDocument(
   const type = String(formData.get("type") ?? "autre");
   const fileUrl = String(formData.get("fileUrl") ?? "");
   if (!employeeId || !fileUrl) return { message: "Document incomplet." };
+  if (!isStoredFileRef(fileUrl) || !storedKey(fileUrl).startsWith("employees/documents/")) {
+    return { message: "Document invalide." };
+  }
   const employee = await db.employee.findFirst({
     where: { id: employeeId, companyId },
   });

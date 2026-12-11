@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { plainText } from "@/lib/security/plain-text";
 
 export const NEWSLETTER_ALERTS = [
   { id: "offres", label: "Offres d'emploi" },
@@ -18,7 +19,8 @@ export const askFaqSchema = z.object({
     .string()
     .trim()
     .min(12, "Précisez votre question (12 caractères minimum).")
-    .max(600, "La question est trop longue."),
+    .max(600, "La question est trop longue.")
+    .transform(plainText),
 });
 
 export const submitTestimonialSchema = z.object({
@@ -29,7 +31,8 @@ export const submitTestimonialSchema = z.object({
     .string()
     .trim()
     .min(20, "Écrivez au moins 20 caractères.")
-    .max(500, "L'avis est trop long (500 caractères)."),
+    .max(500, "L'avis est trop long (500 caractères).")
+    .transform(plainText),
   rating: z.coerce
     .number({ error: "Choisissez une note de 1 à 5." })
     .int()

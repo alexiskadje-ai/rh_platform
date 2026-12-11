@@ -9,6 +9,7 @@ declare module "next-auth" {
     mustChangePassword: boolean;
     firstName: string;
     lastName: string;
+    sessionVersion: number;
   }
 
   interface Session {
@@ -32,6 +33,7 @@ declare module "next-auth/jwt" {
     mustChangePassword: boolean;
     firstName: string;
     lastName: string;
+    sessionVersion: number;
   }
 }
 
@@ -43,5 +45,6 @@ declare module "@auth/core/jwt" {
     mustChangePassword: boolean;
     firstName: string;
     lastName: string;
+    sessionVersion: number;
   }
 }

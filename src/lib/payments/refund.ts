@@ -1,6 +1,7 @@
 import { PaymentProvider } from "@prisma/client";
 import { db } from "@/lib/db";
 import { PAYMENT_STATUS } from "@/lib/payments/confirm";
+import { clientSafeMessage } from "@/lib/security/public-error";
 import { refundCollectionPayment } from "@/lib/payments/momo";
 import { refundCheckoutSession } from "@/lib/payments/stripe";
 
@@ -38,7 +39,7 @@ export async function refundPaidPayment(paymentId: string) {
   } catch (error) {
     return {
       ok: false as const,
-      message: error instanceof Error ? error.message : "Le remboursement a échoué.",
+      message: clientSafeMessage(error, "Le remboursement a échoué."),
     };
   }
 

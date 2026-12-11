@@ -2,7 +2,10 @@
 
 import { Role } from "@prisma/client";
 import { requireUser } from "@/lib/dal";
+import { UploadRejected } from "@/lib/security/uploads";
 import { createPresignedUpload, saveUpload } from "@/lib/storage";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 
 export type FileActionState = {
   ok?: boolean;
@@ -22,17 +25,16 @@ const FOLDER_ROLES: Record<string, Role[]> = {
   "shop/covers": [Role.ADMIN],
 };
 
-const COVER_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const COVER_MAX_BYTES = 2 * 1024 * 1024;
-
-function coverError(contentType: string, size?: number) {
-  if (!COVER_TYPES.has(contentType)) return "Utilisez une image JPEG, PNG ou WebP.";
-  if (size != null && size > COVER_MAX_BYTES) return "L'image ne doit pas dépasser 2 Mo.";
-  return null;
-}
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 
 function canUpload(role: Role, folder: string) {
   return FOLDER_ROLES[folder]?.includes(role) ?? false;
+}
+
+async function uploadLimited(userId: string) {
+  const ip = await clientIpFromHeaders();
+  const result = await consumePair(LIMITS.upload, [`upload:ip:${ip}`, `upload:user:${userId}`]);
+  return result.ok ? null : rateLimitMessage(result.retryAfterSec);
 }
 
 export async function presignPrivateFile(
@@ -40,15 +42,20 @@ export async function presignPrivateFile(
   formData: FormData,
 ): Promise<FileActionState> {
   const user = await requireUser();
+  const blocked = await uploadLimited(user.id);
+  if (blocked) return { message: blocked };
   const folder = String(formData.get("folder") ?? "");
   if (!canUpload(user.role, folder)) return { message: "Dossier invalide." };
-  const filename = String(formData.get("filename") ?? "document");
-  const contentType = String(formData.get("contentType") ?? "application/octet-stream");
-  if (folder === "shop/covers") {
-    const invalid = coverError(contentType);
-    if (invalid) return { message: invalid };
+  // Videos stay on a direct upload because they can exceed the server-action body limit.
+  // Documents and images are checked by magic bytes in uploadLocalFile.
+  if (folder !== "courses/videos") {
+    return { message: "Déposez le fichier pour vérification." };
   }
-  const signed = await createPresignedUpload({ folder, filename, contentType });
+  const contentType = String(formData.get("contentType") ?? "");
+  if (!VIDEO_TYPES.has(contentType)) {
+    return { message: "Vidéo MP4 ou WebM uniquement." };
+  }
+  const signed = await createPresignedUpload({ folder, filename: "video", contentType });
   return {
     ok: true,
     mode: signed.mode,
@@ -59,14 +66,16 @@ export async function presignPrivateFile(
 
 export async function uploadLocalFile(formData: FormData): Promise<FileActionState> {
   const user = await requireUser();
+  const blocked = await uploadLimited(user.id);
+  if (blocked) return { message: blocked };
   const folder = String(formData.get("folder") ?? "");
   if (!canUpload(user.role, folder)) return { message: "Dossier invalide." };
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { message: "Fichier manquant." };
-  if (folder === "shop/covers") {
-    const invalid = coverError(file.type || "application/octet-stream", file.size);
-    if (invalid) return { message: invalid };
+  try {
+    const fileUrl = await saveUpload(folder, file);
+    return { ok: true, fileUrl };
+  } catch (error) {
+    return { message: error instanceof UploadRejected ? error.message : "Fichier refusé." };
   }
-  const fileUrl = await saveUpload(folder, file);
-  return { ok: true, fileUrl };
 }

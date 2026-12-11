@@ -10,6 +10,7 @@ import {
 } from "@/lib/ai/mistral";
 import { logAiCall } from "@/lib/ai/logs";
 import { consumeAiQuota } from "@/lib/ai/rate-limit";
+import { vectorLiteral } from "@/lib/security/sql";
 
 export function embeddingTextHash(text: string) {
   return createHash("sha256").update(`${MISTRAL_EMBED_MODEL}\n${text}`).digest("hex");
@@ -41,7 +42,7 @@ export async function generateEmbedding(text: string) {
 }
 
 function toVectorLiteral(values: number[]) {
-  return `[${values.join(",")}]`;
+  return vectorLiteral(values);
 }
 
 export function candidateEmbeddingText(input: {

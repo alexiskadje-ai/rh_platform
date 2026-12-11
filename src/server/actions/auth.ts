@@ -37,13 +37,17 @@ import {
   type RecruiterSignupLookup,
 } from "@/lib/recruiter-signup";
 import { GUEST_CV_DUPLICATE_MESSAGE } from "@/lib/validations/free-cv";
-import { recaptchaFailed, RECAPTCHA_REQUIRED_MESSAGE } from "@/lib/recaptcha";
-import { clientIpFromHeaders, consumeRateLimit } from "@/lib/security/rate-limit";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair, countRateLimit } from "@/lib/security/rate-limit";
+import { turnstileFailed, TURNSTILE_REQUIRED_MESSAGE } from "@/lib/security/turnstile";
+import { recordAudit } from "@/lib/security/audit-log";
+import { safeInternalPath } from "@/lib/security/redirect";
 import { fieldErrorsFromZod, normalizeIdentifier, splitContactName } from "@/lib/users";
 
 export type ActionState = {
   ok?: boolean;
   message?: string;
+  captchaRequired?: boolean;
   errors?: Record<string, string[] | undefined>;
   debug?: {
     emailUrl?: string;
@@ -73,11 +77,13 @@ function postLoginPath(user: {
 }
 
 function safeRedirectPath(value: FormDataEntryValue | null) {
-  if (typeof value !== "string") return null;
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("://")) {
-    return null;
-  }
-  return value;
+  return safeInternalPath(value);
+}
+
+async function limitAuth(scope: string, identifier: string) {
+  const ip = await clientIpFromHeaders();
+  const idKey = sha256(identifier.trim().toLowerCase()).slice(0, 16);
+  return consumePair(LIMITS.auth, [`${scope}:ip:${ip}`, `${scope}:id:${idKey}`]);
 }
 
 async function setDevVerificationHints(emailToken: string) {
@@ -151,8 +157,8 @@ export async function registerCandidate(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  if (await recaptchaFailed(formData)) {
-    return { message: RECAPTCHA_REQUIRED_MESSAGE };
+  if (await turnstileFailed(formData)) {
+    return { message: TURNSTILE_REQUIRED_MESSAGE };
   }
   const parsed = registerCandidateSchema.safeParse({
     firstName: formData.get("firstName"),
@@ -167,6 +173,9 @@ export async function registerCandidate(
   if (!parsed.success) {
     return { errors: fieldErrorsFromZod(parsed.error) };
   }
+
+  const limited = await limitAuth("register", String(parsed.data.email));
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
 
   const data = parsed.data;
   const email = data.email.toLowerCase();
@@ -253,14 +262,17 @@ export async function registerCompany(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  if (await recaptchaFailed(formData)) {
-    return { message: RECAPTCHA_REQUIRED_MESSAGE };
+  if (await turnstileFailed(formData)) {
+    return { message: TURNSTILE_REQUIRED_MESSAGE };
   }
   const parsed = parseRegisterRecruiterForm(formData);
 
   if (!parsed.success) {
     return { errors: fieldErrorsFromZod(parsed.error) };
   }
+
+  const limited = await limitAuth("register", parsed.data.email);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
 
   const data = parsed.data;
   const lookup: RecruiterSignupLookup = {
@@ -329,9 +341,6 @@ export async function login(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  if (await recaptchaFailed(formData)) {
-    return { message: RECAPTCHA_REQUIRED_MESSAGE };
-  }
   const parsed = loginSchema.safeParse({
     identifier: formData.get("identifier"),
     password: formData.get("password"),
@@ -342,17 +351,17 @@ export async function login(
     return { errors: fieldErrorsFromZod(parsed.error) };
   }
 
+  const limited = await limitAuth("login", parsed.data.identifier);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
+
   const ip = await clientIpFromHeaders();
   const idKey = sha256(parsed.data.identifier.trim().toLowerCase()).slice(0, 16);
-  const limited = await consumeRateLimit({
-    key: `login:${ip}:${idKey}`,
-    limit: 10,
-    windowMs: 15 * 60 * 1000,
-  });
-  if (!limited.ok) {
-    return {
-      message: `Trop de tentatives. Réessayez dans ${limited.retryAfterSec} seconde(s).`,
-    };
+  const [failsIp, failsId] = await Promise.all([
+    countRateLimit(`login:fail:ip:${ip}`, LIMITS.auth.windowMs),
+    countRateLimit(`login:fail:id:${idKey}`, LIMITS.auth.windowMs),
+  ]);
+  if (Math.max(failsIp, failsId) >= LIMITS.loginCaptchaAfter && (await turnstileFailed(formData))) {
+    return { captchaRequired: true, message: TURNSTILE_REQUIRED_MESSAGE };
   }
 
   const identifier = normalizeIdentifier(parsed.data.identifier);
@@ -363,10 +372,31 @@ export async function login(
   });
 
   if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
-    return { message: "Identifiants incorrects." };
+    await consumePair(
+      { limit: 1000, windowMs: LIMITS.auth.windowMs },
+      [`login:fail:ip:${ip}`, `login:fail:id:${idKey}`],
+    );
+    await recordAudit({
+      action: "login.failure",
+      entity: "User",
+      entityId: user?.id ?? null,
+      userId: user?.id ?? null,
+      metadata: { accountRef: idKey },
+    });
+    const again = Math.max(failsIp, failsId) + 1 >= LIMITS.loginCaptchaAfter;
+    return {
+      captchaRequired: again,
+      message: "Identifiants incorrects.",
+    };
   }
 
   if (user.status === UserStatus.SUSPENDED) {
+    await recordAudit({
+      action: "login.suspended",
+      entity: "User",
+      entityId: user.id,
+      userId: user.id,
+    });
     return { message: "Ce compte a été suspendu." };
   }
 
@@ -395,6 +425,13 @@ export async function login(
       ? FIRST_LOGIN_PATH
       : (callback ?? postLoginPath(user));
 
+  await recordAudit({
+    action: "login.success",
+    entity: "User",
+    entityId: user.id,
+    userId: user.id,
+    metadata: { role: user.role },
+  });
   await createSession(user.id, destination);
   return { ok: true };
 }
@@ -418,6 +455,13 @@ export async function verifyTwoFactor(
 
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user?.twoFactorSecret || !verifyTotp(user.twoFactorSecret, parsed.data.code)) {
+    await recordAudit({
+      action: "login.failure",
+      entity: "User",
+      entityId: userId,
+      userId,
+      metadata: { step: "2fa" },
+    });
     return { message: "Code de vérification invalide." };
   }
 
@@ -429,6 +473,13 @@ export async function verifyTwoFactor(
     await setTrustedDevice(user.id);
   }
 
+  await recordAudit({
+    action: "login.success",
+    entity: "User",
+    entityId: user.id,
+    userId: user.id,
+    metadata: { role: user.role, step: "2fa" },
+  });
   await createSession(user.id, postLoginPath(user));
   return { ok: true };
 }
@@ -478,8 +529,10 @@ export async function setInitialPassword(
     data: {
       passwordHash: await hashPassword(parsed.data.password),
       mustChangePassword: false,
+      sessionVersion: { increment: 1 },
     },
   });
+  await db.trustedDevice.deleteMany({ where: { userId: user.id } });
 
   await createSession(user.id, postLoginPath({ ...user, mustChangePassword: false }));
   return { ok: true };
@@ -547,6 +600,8 @@ export async function resendVerification(
   if (!session?.user?.id) {
     return { message: "Connectez-vous pour renvoyer le code." };
   }
+  const limited = await limitAuth("resend", session.user.id);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
   const user = await db.user.findUnique({
     where: { id: session.user.id },
     select: { email: true, emailVerifiedAt: true, role: true },
@@ -664,8 +719,8 @@ export async function requestPasswordReset(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  if (await recaptchaFailed(formData)) {
-    return { message: RECAPTCHA_REQUIRED_MESSAGE };
+  if (await turnstileFailed(formData)) {
+    return { message: TURNSTILE_REQUIRED_MESSAGE };
   }
   const parsed = requestPasswordResetSchema.safeParse({
     email: formData.get("email"),
@@ -673,6 +728,9 @@ export async function requestPasswordReset(
   if (!parsed.success) {
     return { errors: fieldErrorsFromZod(parsed.error) };
   }
+
+  const limited = await limitAuth("reset", parsed.data.email);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
 
   const email = parsed.data.email.toLowerCase();
   const user = await db.user.findUnique({ where: { email } });
@@ -708,11 +766,15 @@ export async function resetPassword(
 
   await db.user.update({
     where: { id: userId },
-    data: { passwordHash: await hashPassword(parsed.data.password) },
+    data: {
+      passwordHash: await hashPassword(parsed.data.password),
+      sessionVersion: { increment: 1 },
+    },
   });
   await db.verificationToken.deleteMany({
     where: { userId, type: TokenType.LOGIN },
   });
+  await db.trustedDevice.deleteMany({ where: { userId } });
 
   return { ok: true, message: "Mot de passe mis à jour. Vous pouvez vous connecter." };
 }

@@ -8,9 +8,27 @@ Hors du dépôt Git : certificats TLS et backups sont gérés sur l'hébergeur. 
 - Forcer HTTPS ; l'app envoie déjà `Strict-Transport-Security` via les en-têtes Next.
 - Renouvellement Let's Encrypt automatique recommandé.
 
+## Compte PostgreSQL de l'application
+
+L'application ne doit pas se connecter avec un superutilisateur. Les migrations (`prisma migrate`) restent sur un rôle propriétaire. Le rôle d'exécution n'a que le droit de lire et d'écrire les tables.
+
+```sql
+CREATE ROLE rh_app LOGIN PASSWORD 'remplacer';
+GRANT CONNECT ON DATABASE rh_platform TO rh_app;
+GRANT USAGE ON SCHEMA public TO rh_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO rh_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO rh_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rh_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO rh_app;
+```
+
+`DATABASE_URL` de l'application utilise `rh_app`. Si l'hôte n'est pas la machine locale, ajouter `?sslmode=require` (TLS vers PostgreSQL). Un Postgres sur `localhost` peut rester sans TLS.
+
 ## Sauvegardes PostgreSQL
 
-Exemple quotidien (cron sur le VPS) :
+Exemple quotidien (cron sur le VPS), avec le rôle propriétaire :
 
 ```bash
 pg_dump "$DATABASE_URL" -Fc -f "/backups/rh_platform-$(date +%F).dump"
@@ -24,6 +42,12 @@ powershell -File scripts/backup-db.ps1
 ```
 
 Le fichier est écrit dans `backups/` (ignoré par Git).
+
+Restauration (arrêt de l'application d'abord, base cible vide ou recréée) :
+
+```bash
+pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" /backups/rh_platform-YYYY-MM-DD.dump
+```
 
 - Conserver au moins 14 jours, hors machine de prod si possible.
 - Tester une restauration chaque trimestre.

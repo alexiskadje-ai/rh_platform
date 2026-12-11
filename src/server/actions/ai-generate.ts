@@ -79,11 +79,12 @@ export async function generateJobOfferCopy(input: {
       message: "Brouillon généré. Relisez et ajustez avant de publier.",
     };
   } catch (error) {
+    console.error("[ai] génération d'offre", error);
     await logAiCall({
       userId: user.id,
       kind: AiCallKind.GENERATE,
       ok: false,
-      message: error instanceof Error ? error.message : "Génération impossible.",
+      message: "Génération impossible.",
     });
     if (isMistralRateLimitError(error)) {
       return { message: "Le service IA est temporairement saturé. Réessayez dans quelques minutes." };
@@ -190,11 +191,12 @@ export async function generateCareerDocument(
       message: "Document généré. Relisez-le avant de l'envoyer à un recruteur.",
     };
   } catch (error) {
+    console.error("[ai] document carrière", error);
     await logAiCall({
       userId: user.id,
       kind: AiCallKind.GENERATE,
       ok: false,
-      message: error instanceof Error ? error.message : "Génération impossible.",
+      message: "Génération impossible.",
     });
     if (isMistralRateLimitError(error)) {
       return { message: "Le service IA est temporairement saturé. Réessayez dans quelques minutes." };

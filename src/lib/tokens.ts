@@ -5,7 +5,7 @@ import { generateOtp, generateToken, sha256 } from "@/lib/crypto";
 const EMAIL_TTL_MS = 24 * 60 * 60 * 1000;
 const SMS_TTL_MS = 10 * 60 * 1000;
 const LOGIN_TTL_MS = 2 * 60 * 1000;
-const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
 
 export async function issueToken(userId: string, type: TokenType, rawToken?: string) {
   const token =

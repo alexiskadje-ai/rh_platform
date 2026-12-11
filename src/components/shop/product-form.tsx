@@ -131,6 +131,7 @@ export function ProductForm({
         name="fileUrl"
         folder="shop/products"
         label="Fichier livrable"
+        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         defaultUrl={initial?.fileUrl}
       />
       {state.errors?.fileUrl ? (

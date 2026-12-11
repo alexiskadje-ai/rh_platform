@@ -9,6 +9,7 @@ import {
 } from "@/lib/config/recruiter-packs";
 import { generateTemporaryPassword, hashPassword } from "@/lib/crypto";
 import { requireAdmin, requireRole } from "@/lib/dal";
+import { recordAudit } from "@/lib/security/audit-log";
 import { db } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { issueRecruiterPackInvoice } from "@/lib/payments/recruiter-pack";
@@ -83,6 +84,7 @@ export async function approveRecruiterPack(
         emailVerifiedAt: owner.emailVerifiedAt ?? reviewedAt,
         passwordHash,
         mustChangePassword: true,
+        sessionVersion: { increment: 1 },
       },
     }),
     db.recruiterSubscription.update({
@@ -105,6 +107,13 @@ export async function approveRecruiterPack(
     invoiceNumber: invoice.invoiceNumber,
   });
 
+  await recordAudit({
+    action: "admin.validation",
+    entity: "Company",
+    entityId: company.id,
+    userId: admin.id,
+    metadata: { outcome: "approved", subscriptionId: subscription.id },
+  });
   revalidatePath("/admin");
   revalidatePath("/admin/utilisateurs");
   revalidatePath("/pending-approval");
@@ -151,6 +160,13 @@ export async function rejectRecruiterPack(
     amountLabel: formatFcfa(payment.amount),
   });
 
+  await recordAudit({
+    action: "admin.validation",
+    entity: "Company",
+    entityId: company.id,
+    userId: admin.id,
+    metadata: { outcome: "rejected", subscriptionId: subscription.id },
+  });
   revalidatePath("/admin");
   revalidatePath("/pending-approval");
   return { ok: true, message: "Demande refusée. Le montant payé est remboursé." };
@@ -184,9 +200,24 @@ export async function changeUserRole(
   if (parsed.data.userId === admin.id) {
     return { message: "Vous ne pouvez pas modifier votre propre rôle." };
   }
+  const target = await db.user.findUnique({
+    where: { id: parsed.data.userId },
+    select: { role: true },
+  });
+  if (!target) return { message: "Utilisateur introuvable." };
   await db.user.update({
     where: { id: parsed.data.userId },
-    data: { role: parsed.data.role as Role },
+    data: {
+      role: parsed.data.role as Role,
+      sessionVersion: { increment: 1 },
+    },
+  });
+  await recordAudit({
+    action: "role.change",
+    entity: "User",
+    entityId: parsed.data.userId,
+    userId: admin.id,
+    metadata: { from: target.role, to: parsed.data.role },
   });
   revalidatePath("/admin/utilisateurs");
   return { ok: true, message: "Rôle mis à jour." };
@@ -196,7 +227,7 @@ export async function activateRecruteurPro(
   _prev: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const parsed = activateRecruteurProSchema.safeParse({
     companyId: formData.get("companyId"),
     months: formData.get("months") || 12,
@@ -218,6 +249,13 @@ export async function activateRecruteurPro(
       status: SUBSCRIPTION_STATUS_ACTIVE,
       renewsAt,
     },
+  });
+  await recordAudit({
+    action: "subscription.change",
+    entity: "Subscription",
+    entityId: parsed.data.companyId,
+    userId: admin.id,
+    metadata: { plan: "Recruteur Pro", months: parsed.data.months },
   });
   revalidatePath("/admin");
   return { ok: true, message: "Recruteur Pro activé." };

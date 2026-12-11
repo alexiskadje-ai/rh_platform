@@ -10,6 +10,7 @@ import { StatusActions } from "@/components/recruitment/status-actions";
 import { isErpIntegrationEnabled } from "@/lib/erp/access";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConversationThread } from "@/components/messaging/conversation-thread";
+import { fileDownloadPath } from "@/lib/security/file-ref";
 import { candidateDisplayName } from "@/lib/users";
 import { isPremiumCandidate } from "@/lib/subscriptions";
 import { PremiumBadge } from "@/components/recruitment/premium-badge";
@@ -91,7 +92,7 @@ export default async function RecruiterApplicationPage({
             {candidate.age != null ? <p>Âge : {candidate.age} ans</p> : null}
             {candidate.gender ? <p>Genre : {GENDER_LABELS[candidate.gender]}</p> : null}
             {application.cvUrl ? (
-              <a href={application.cvUrl} className="text-primary underline" target="_blank">
+              <a href={fileDownloadPath(application.cvUrl)} className="text-primary underline" target="_blank">
                 Voir le CV
               </a>
             ) : null}
@@ -99,7 +100,7 @@ export default async function RecruiterApplicationPage({
               <p className="whitespace-pre-wrap">{application.coverLetter}</p>
             ) : null}
             {application.coverLetterUrl ? (
-              <a href={application.coverLetterUrl} className="text-primary underline" target="_blank">
+              <a href={fileDownloadPath(application.coverLetterUrl)} className="text-primary underline" target="_blank">
                 Lettre de motivation (fichier)
               </a>
             ) : null}

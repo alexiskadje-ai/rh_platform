@@ -15,15 +15,13 @@ import { Label } from "@/components/ui/label";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PasswordStrength } from "@/components/auth/password-strength";
-import { RecaptchaField } from "@/components/security/recaptcha-field";
+import { TurnstileField } from "@/components/security/turnstile-field";
 import { clearSessionDraft, readSessionDraft, writeSessionDraft } from "@/lib/form-draft";
+import { safeInternalPath } from "@/lib/security/redirect";
 
 export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const [state, action] = useActionState(login, {} as ActionState);
-  const next =
-    callbackUrl && callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")
-      ? callbackUrl
-      : "";
+  const next = safeInternalPath(callbackUrl) ?? "";
 
   return (
     <Card className="w-full max-w-md shadow-[0_20px_60px_rgba(20,33,28,0.08)]">
@@ -64,7 +62,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
               {state.message}
             </p>
           ) : null}
-          <RecaptchaField />
+          {state.captchaRequired ? <TurnstileField /> : null}
           <SubmitButton>Se connecter</SubmitButton>
         </form>
         <p className="mt-3 text-center text-sm">
@@ -297,7 +295,7 @@ export function CandidateRegisterForm() {
                   {state.message}
                 </p>
               ) : null}
-              <RecaptchaField />
+              <TurnstileField />
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"

@@ -11,7 +11,7 @@ import {
   paymentMethodLabel,
 } from "@/lib/shop";
 import { createPresignedDownload } from "@/lib/storage";
-import { confirmManualPayment } from "@/server/actions/payments";
+import { confirmManualPayment, reconcileNotchpayPayments } from "@/server/actions/payments";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,11 @@ export default async function AdminPaymentsPage() {
         MoMo, Stripe et Orange Money (Notch Pay) se confirment automatiquement. Les factures PDF se
         téléchargent ici, sur PES-RH.
       </p>
+      <form action={reconcileNotchpayPayments} className="mt-4">
+        <Button type="submit" variant="outline">
+          Vérifier les paiements Notch Pay en attente
+        </Button>
+      </form>
       <div className="mt-6 space-y-3">
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucun paiement pour le moment.</p>
@@ -67,7 +72,7 @@ export default async function AdminPaymentsPage() {
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {paymentMethodLabel(payment.provider)} · {payment.reference}
-                      {payment.phone ? ` · ${payment.phone}` : ""}
+                      {payment.phone ? ` · ···${payment.phone.replace(/\D/g, "").slice(-4)}` : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {payment.createdAt.toLocaleString("fr-FR")}

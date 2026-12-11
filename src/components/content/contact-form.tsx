@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { TurnstileField } from "@/components/security/turnstile-field";
 import { cn } from "@/lib/utils";
 
 export function ContactForm({
@@ -61,6 +62,7 @@ export function ContactForm({
       <div className="hidden" aria-hidden="true">
         <input name="website" tabIndex={-1} autoComplete="off" />
       </div>
+      <TurnstileField />
       <SubmitButton>{subject === "recruteur_pro" ? "Demander un devis" : "Envoyer"}</SubmitButton>
       {state.message ? (
         <p className={cn("text-sm", state.ok ? (inverted ? "text-highlight" : "text-primary") : errorClass)}>

@@ -4,6 +4,7 @@ import { AiCallKind, type ContractType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { requireRecruiter } from "@/lib/dal";
 import { db } from "@/lib/db";
+import { isVectorLiteral } from "@/lib/security/sql";
 import { logAiCall } from "@/lib/ai/logs";
 import { refreshJobOfferEmbedding } from "@/lib/ai/embeddings";
 import { isPremiumSubscriber } from "@/lib/subscriptions";
@@ -39,7 +40,7 @@ export async function computeMatchScoresForOffer(jobOfferId: string, userId?: st
     WHERE id = ${jobOfferId}
   `;
   const embedding = embeddingRows[0]?.embedding;
-  if (!embedding) {
+  if (!embedding || !isVectorLiteral(embedding)) {
     return { ok: false as const, message: "Embedding de l'offre indisponible." };
   }
 
@@ -140,11 +141,12 @@ export async function computeMatchScores(jobOfferId: string): Promise<MatchActio
     if (!result.ok) return { message: result.message };
     return { ok: true, message: `Scores recalculés (${result.count} profils).` };
   } catch (error) {
+    console.error("[ai] matching", error);
     await logAiCall({
       userId: user.id,
       kind: AiCallKind.MATCH,
       ok: false,
-      message: error instanceof Error ? error.message : "Matching impossible.",
+      message: "Matching impossible.",
     });
     return { message: "Le recalcul des scores a échoué. Le classement existant est conservé." };
   }
@@ -184,7 +186,7 @@ export async function recommendOfferIdsForCandidate(candidateId: string) {
     WHERE id = ${candidateId}
   `;
   const embedding = embeddingRows[0]?.embedding;
-  if (!embedding) return [];
+  if (!embedding || !isVectorLiteral(embedding)) return [];
 
   const rows = await db.$queryRaw<{ id: string; cosine: number }[]>`
     SELECT

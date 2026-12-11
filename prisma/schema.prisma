@@ -190,6 +190,7 @@ model User {
   phoneVerifiedAt DateTime?
   termsAcceptedAt    DateTime?
   mustChangePassword Boolean   @default(false)
+  sessionVersion     Int       @default(0)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -545,6 +546,8 @@ model Payment {
   gatewayReference      String?                @unique
   customerWalletPhone   String?
   amount                Int
+  currency              String                 @default("XAF")
+  plan                  String                 @default("")
   feeAmount             Int?
   refundStatus          RefundStatus           @default(NONE)
   status                String
@@ -558,6 +561,32 @@ model Payment {
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
   recruiterSubscription RecruiterSubscription?
+  events                PaymentEvent[]
+  audits                PaymentAudit[]
+}
+
+model PaymentEvent {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  payment   Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  paymentId String
+  createdAt DateTime @default(now())
+
+  @@index([paymentId])
+}
+
+model PaymentAudit {
+  id        String   @id @default(cuid())
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  paymentId String?
+  reference String
+  status    String
+  amount    Int
+  currency  String
+  source    String
+  createdAt DateTime @default(now())
+
+  @@index([reference, createdAt])
 }
 
 model Subscription {
@@ -612,6 +641,14 @@ model VerificationToken {
   createdAt DateTime  @default(now())
 
   @@index([userId, type])
+}
+
+model RateLimitHit {
+  id     String   @id @default(cuid())
+  bucket String
+  hitAt  DateTime @default(now())
+
+  @@index([bucket, hitAt])
 }
 
 model TrustedDevice {

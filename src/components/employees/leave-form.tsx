@@ -73,6 +73,7 @@ export function LeaveForm({ available }: { available: number }) {
         <FileUrlField
           name="justificationUrl"
           folder="leaves"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           label={
             type === "MATERNITY"
               ? "Justificatif médical (obligatoire)"

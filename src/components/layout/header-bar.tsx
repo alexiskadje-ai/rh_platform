@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { Menu, X } from "lucide-react";
 import type { Role } from "@prisma/client";
 import { COMPANY_SHORT } from "@/lib/company";
@@ -161,12 +160,8 @@ export function HeaderBar({
           </button>
         </div>
       </div>
-      <AnimatePresence>
-        {open ? (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
+      {open ? (
+          <div
             className={cn(
               "overflow-hidden border-t xl:hidden",
               workspace
@@ -239,9 +234,8 @@ export function HeaderBar({
                 )}
               </div>
             </div>
-          </motion.div>
+          </div>
         ) : null}
-      </AnimatePresence>
     </header>
   );
 }

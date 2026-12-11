@@ -13,17 +13,21 @@ type PaidItem = {
   };
 };
 
-export async function grantPaidOrderEntitlements(input: {
-  userId: string;
-  items: PaidItem[];
-}) {
+export async function grantPaidOrderEntitlements(
+  input: {
+    userId: string;
+    items: PaidItem[];
+  },
+  writer: unknown = db,
+) {
+  const store = writer as typeof db;
   const now = new Date();
   let featuredUntil: Date | null = null;
   let premiumMonths = 0;
 
   for (const item of input.items) {
     if (item.product.courseId) {
-      await db.enrollment.upsert({
+      await store.enrollment.upsert({
         where: {
           courseId_userId: { courseId: item.product.courseId, userId: input.userId },
         },
@@ -41,7 +45,7 @@ export async function grantPaidOrderEntitlements(input: {
   }
 
   if (premiumMonths > 0) {
-    const existing = await db.subscription.findUnique({
+    const existing = await store.subscription.findUnique({
       where: { userId: input.userId },
     });
     const base =
@@ -49,7 +53,7 @@ export async function grantPaidOrderEntitlements(input: {
         ? existing.renewsAt
         : now;
     const renewsAt = addMonths(base, premiumMonths);
-    await db.subscription.upsert({
+    await store.subscription.upsert({
       where: { userId: input.userId },
       update: {
         plan: "Premium Candidat",
@@ -69,7 +73,7 @@ export async function grantPaidOrderEntitlements(input: {
   }
 
   if (featuredUntil) {
-    const candidate = await db.candidate.findFirst({
+    const candidate = await store.candidate.findFirst({
       where: { userId: input.userId },
       select: { id: true, featuredUntil: true },
     });
@@ -78,7 +82,7 @@ export async function grantPaidOrderEntitlements(input: {
         candidate.featuredUntil && candidate.featuredUntil > featuredUntil
           ? candidate.featuredUntil
           : featuredUntil;
-      await db.candidate.update({
+      await store.candidate.update({
         where: { id: candidate.id },
         data: { featuredUntil: next },
       });

@@ -225,7 +225,7 @@ export function CourseForm({
                 name={`document-${index}`}
                 folder="courses/documents"
                 label={`Document ${index + 1}`}
-                accept="application/pdf"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 defaultUrl={url}
                 onUploaded={(fileUrl) =>
                   setDocuments((current) =>

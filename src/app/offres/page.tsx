@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PageHero } from "@/components/layout/page-hero";
 import { selectFieldClass } from "@/lib/ui";
+import { LIMITS } from "@/lib/security/limits";
 
 export const metadata: Metadata = {
   title: "Offres d'emploi",
@@ -26,6 +27,7 @@ export default async function PublicJobsPage({
     where: publicJobWhere(filters),
     include: { company: true },
     orderBy: { createdAt: "desc" },
+    take: LIMITS.maxPageSize,
   });
   const proIds = await recruteurProCompanyIds(offers.map((item) => item.companyId));
   const ranked = [...offers].sort((a, b) => {

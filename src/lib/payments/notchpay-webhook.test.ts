@@ -12,6 +12,13 @@ vi.mock("@/lib/db", () => ({
       findUnique: (...args: unknown[]) => findUnique(...args),
       updateMany: (...args: unknown[]) => updateMany(...args),
     },
+    paymentEvent: {
+      create: vi.fn().mockResolvedValue({ id: "evt" }),
+      delete: vi.fn().mockResolvedValue({ id: "evt" }),
+    },
+    paymentAudit: {
+      create: vi.fn().mockResolvedValue({ id: "audit" }),
+    },
   },
 }));
 

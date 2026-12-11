@@ -48,10 +48,10 @@ export async function submitFreeCv(
 
   const file = formData.get("cv");
   if (!(file instanceof File) || file.size === 0) {
-    return { errors: { cv: ["Le CV (PDF) est obligatoire."] } };
+    return { errors: { cv: ["Le CV (PDF ou DOCX) est obligatoire."] } };
   }
   const bytes = Buffer.from(await file.arrayBuffer());
-  const unsafe = assertSafeCvUpload(file, bytes);
+  const unsafe = await assertSafeCvUpload(bytes);
   if (unsafe) return { errors: { cv: [unsafe] } };
 
   const email = parsed.data.email.toLowerCase();

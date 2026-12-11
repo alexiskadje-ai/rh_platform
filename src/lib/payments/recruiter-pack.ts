@@ -14,6 +14,8 @@ import { pushErpInvoice } from "@/lib/erp/invoice";
 import { renderInvoicePdf } from "@/lib/payments/invoice";
 import { parseRecruiterPackReference } from "@/lib/recruiter-pack-reference";
 import { saveBuffer } from "@/lib/storage";
+import { writePaymentAudit } from "@/lib/payments/audit";
+import { recordAudit } from "@/lib/security/audit-log";
 import { formatFcfa } from "@/lib/shop";
 
 function isUniqueConstraint(error: unknown) {
@@ -63,6 +65,14 @@ export async function activateRecruiterPackPayment(
           paymentId: payment.id,
         },
       });
+      await writePaymentAudit(tx, {
+        paymentId: payment.id,
+        reference: payment.reference,
+        status: "paid",
+        amount: payment.amount,
+        currency: payment.currency || "XAF",
+        source: "notchpay-verify",
+      });
       return true;
     });
   } catch (error) {
@@ -74,6 +84,24 @@ export async function activateRecruiterPackPayment(
   }
 
   if (created) {
+    await recordAudit({
+      action: "payment.status",
+      entity: "Payment",
+      entityId: payment.id,
+      metadata: {
+        reference: payment.reference,
+        status: "paid",
+        amount: payment.amount,
+        currency: payment.currency || "XAF",
+        provider: payment.provider,
+      },
+    });
+    await recordAudit({
+      action: "subscription.change",
+      entity: "RecruiterSubscription",
+      entityId: pack.companyId,
+      metadata: { status: "PENDING_REVIEW", tier: pack.tier, cycle: pack.cycle },
+    });
     const owner = await db.user.findFirst({
       where: { companyId: pack.companyId, role: Role.RECRUITER },
       include: { company: true },

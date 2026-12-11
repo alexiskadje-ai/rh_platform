@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { fileDownloadPath } from "@/lib/security/file-ref";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ export function CandidateCard({
         <div className="flex items-start gap-3">
           {photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoUrl} alt="" className="size-10 shrink-0 rounded-full object-cover" />
+            <img src={fileDownloadPath(photoUrl)} alt="" className="size-10 shrink-0 rounded-full object-cover" />
           ) : (
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
               {initials(name)}

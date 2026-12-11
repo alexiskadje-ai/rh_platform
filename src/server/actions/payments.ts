@@ -6,6 +6,9 @@ import { requireAdmin } from "@/lib/dal";
 import { requireOwnOrder } from "@/server/actions/shop";
 import { db } from "@/lib/db";
 import { fieldErrorsFromZod } from "@/lib/users";
+import { clientSafeMessage } from "@/lib/security/public-error";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 import {
   beginMobileMoneyCharge,
   beginOrangeCharge,
@@ -19,6 +22,7 @@ import {
   markPaymentFailed,
   newPaymentReference,
 } from "@/lib/payments/confirm";
+import { reconcileStaleNotchpayPayments } from "@/lib/payments/reconcile";
 import { applyMomoStatus, applyNotchpayStatus, applyStripeStatus } from "@/lib/payments/sync";
 import {
   startBankTransferSchema,
@@ -68,9 +72,13 @@ async function startNotchMobilePayment(
     provider,
     reference,
     phone: parsed.data.phone,
+    plan: order.items.map((item) => item.product.title).join(", ").slice(0, 120),
   });
-  await db.payment.update({
-    where: { id: payment.id },
+  if (payment.status === PAYMENT_STATUS.paid) {
+    return { ok: true, status: PAYMENT_STATUS.paid, message: "Cette commande est déjà payée." };
+  }
+  await db.payment.updateMany({
+    where: { id: payment.id, status: { not: PAYMENT_STATUS.paid } },
     data: {
       gateway: null,
       gatewayReference: null,
@@ -97,7 +105,7 @@ async function startNotchMobilePayment(
       walletPhone: parsed.data.phone,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Impossible d'initier le paiement Mobile Money.";
+    const message = clientSafeMessage(error, "Impossible d'initier le paiement Mobile Money.");
     await markPaymentFailed(payment.id, message);
     return { message, status: PAYMENT_STATUS.failed };
   }
@@ -127,13 +135,18 @@ async function upsertPendingPayment(input: {
   reference: string;
   phone?: string | null;
   providerRef?: string | null;
+  plan?: string;
 }) {
+  const current = await db.payment.findUnique({ where: { orderId: input.orderId } });
+  if (current?.status === PAYMENT_STATUS.paid) return current;
   const payment = await db.payment.upsert({
     where: { orderId: input.orderId },
     create: {
       orderId: input.orderId,
       provider: input.provider,
       amount: input.amount,
+      currency: "XAF",
+      plan: input.plan ?? "",
       status: PAYMENT_STATUS.pending,
       reference: input.reference,
       providerRef: input.providerRef ?? undefined,
@@ -142,6 +155,8 @@ async function upsertPendingPayment(input: {
     update: {
       provider: input.provider,
       amount: input.amount,
+      currency: "XAF",
+      plan: input.plan ?? "",
       status: PAYMENT_STATUS.pending,
       reference: input.reference,
       providerRef: input.providerRef ?? null,
@@ -158,6 +173,12 @@ async function upsertPendingPayment(input: {
   return payment;
 }
 
+async function paymentLimited(userId: string) {
+  const ip = await clientIpFromHeaders();
+  const result = await consumePair(LIMITS.payment, [`pay:ip:${ip}`, `pay:user:${userId}`]);
+  return result.ok ? null : rateLimitMessage(result.retryAfterSec);
+}
+
 export async function startMomoPayment(
   _prev: PaymentActionState,
   formData: FormData,
@@ -165,6 +186,8 @@ export async function startMomoPayment(
   const orderId = String(formData.get("orderId") ?? "");
   const owned = await requireOwnOrder(orderId);
   if (!owned) return { message: "Commande introuvable." };
+  const blocked = await paymentLimited(owned.user.id);
+  if (blocked) return { message: blocked };
   const { order } = owned;
   const parsed = startMobileMoneyPaymentSchema.safeParse({
     orderId,
@@ -178,10 +201,10 @@ export async function startMomoPayment(
     provider = resolveMobileMoneyProvider(parsed.data.phone);
   } catch (error) {
     return {
-      message:
-        error instanceof Error
-          ? error.message
-          : "Ce numéro n'est ni MTN MoMo (67) ni Orange Money (69).",
+      message: clientSafeMessage(
+        error,
+        "Ce numéro n'est ni MTN MoMo (67) ni Orange Money (69).",
+      ),
     };
   }
 
@@ -226,6 +249,8 @@ export async function startStripePayment(
 
   const owned = await requireOwnOrder(parsed.data.orderId);
   if (!owned) return { message: "Commande introuvable." };
+  const blocked = await paymentLimited(owned.user.id);
+  if (blocked) return { message: blocked };
   const { order, user } = owned;
 
   if (order.status === PAYMENT_STATUS.paid || order.payment?.status === PAYMENT_STATUS.paid) {
@@ -287,8 +312,7 @@ export async function startStripePayment(
       message: "Redirection vers Stripe Checkout…",
     };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Impossible d'ouvrir Stripe Checkout.";
+    const message = clientSafeMessage(error, "Impossible d'ouvrir Stripe Checkout.");
     return { message };
   }
 }
@@ -305,6 +329,8 @@ export async function startOrangePayment(
 
   const owned = await requireOwnOrder(parsed.data.orderId);
   if (!owned) return { message: "Commande introuvable." };
+  const blocked = await paymentLimited(owned.user.id);
+  if (blocked) return { message: blocked };
   const { order } = owned;
 
   if (order.status === PAYMENT_STATUS.paid || order.payment?.status === PAYMENT_STATUS.paid) {
@@ -345,7 +371,7 @@ export async function startOrangePayment(
       walletPhone: parsed.data.phone,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Impossible d'initier Orange Money.";
+    const message = clientSafeMessage(error, "Impossible d'initier Orange Money.");
     await markPaymentFailed(payment.id, message);
     return { message, status: PAYMENT_STATUS.failed };
   }
@@ -370,6 +396,8 @@ export async function startBankTransfer(
 
   const owned = await requireOwnOrder(parsed.data.orderId);
   if (!owned) return { message: "Commande introuvable." };
+  const blocked = await paymentLimited(owned.user.id);
+  if (blocked) return { message: blocked };
   const { order } = owned;
 
   if (order.status === PAYMENT_STATUS.paid || order.payment?.status === PAYMENT_STATUS.paid) {
@@ -406,13 +434,19 @@ export async function refreshPayment(orderId: string): Promise<PaymentActionStat
     return {
       status: payment.status,
       reference: payment.reference,
-      message: error instanceof Error ? error.message : "Statut de paiement indisponible.",
+      message: clientSafeMessage(error, "Statut de paiement indisponible."),
     };
   }
 }
 
 export async function refreshMomoPayment(orderId: string): Promise<PaymentActionState> {
   return refreshPayment(orderId);
+}
+
+export async function reconcileNotchpayPayments() {
+  await requireAdmin();
+  await reconcileStaleNotchpayPayments();
+  revalidatePath("/admin/paiements");
 }
 
 export async function confirmManualPayment(formData: FormData) {

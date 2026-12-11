@@ -1,30 +1,40 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { applyMomoStatus } from "@/lib/payments/sync";
 
 export const runtime = "nodejs";
 
-function referenceFromRequest(request: Request, body: Record<string, unknown>) {
-  const headerRef =
-    request.headers.get("x-reference-id") ??
-    request.headers.get("X-Reference-Id") ??
-    request.headers.get("x-referenceid");
-  if (headerRef?.trim()) return headerRef.trim();
+const referenceSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{4,120}$/);
+
+const momoBodySchema = z
+  .object({
+    referenceId: referenceSchema.optional(),
+    externalId: referenceSchema.optional(),
+    financialTransactionId: referenceSchema.optional(),
+  })
+  .strict();
+
+function referenceFromRequest(request: Request, body: z.infer<typeof momoBodySchema>) {
+  const headerRef = referenceSchema.safeParse(request.headers.get("x-reference-id") ?? "");
+  if (headerRef.success) return headerRef.data;
 
   const url = new URL(request.url);
-  const queryRef = url.searchParams.get("referenceId") ?? url.searchParams.get("externalId");
-  if (queryRef?.trim()) return queryRef.trim();
+  const queryRef = referenceSchema.safeParse(
+    url.searchParams.get("referenceId") ?? url.searchParams.get("externalId") ?? "",
+  );
+  if (queryRef.success) return queryRef.data;
 
-  const candidates = [body.referenceId, body.externalId, body.financialTransactionId];
-  for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return null;
+  return body.referenceId ?? body.externalId ?? body.financialTransactionId ?? null;
 }
 
 export async function POST(request: Request) {
-  let body: Record<string, unknown> = {};
+  let body: z.infer<typeof momoBodySchema> = {};
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const parsed = momoBodySchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json({ received: false }, { status: 400 });
+    }
+    body = parsed.data;
   } catch {
     body = {};
   }

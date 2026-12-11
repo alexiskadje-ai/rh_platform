@@ -271,7 +271,7 @@ export function FreeCvForm() {
               id="cv"
               name="cv"
               type="file"
-              accept="application/pdf"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               required
               className="sr-only"
               onChange={(event) => setCvName(event.target.files?.[0]?.name ?? "")}

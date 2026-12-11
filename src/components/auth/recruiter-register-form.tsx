@@ -6,7 +6,7 @@ import { registerCompany, type ActionState } from "@/server/actions/auth";
 import { RecruiterCompanyFields } from "@/components/auth/recruiter-company-fields";
 import { RecruiterPersonalFields } from "@/components/auth/recruiter-personal-fields";
 import { RecruiterTypeChoice } from "@/components/auth/recruiter-type-choice";
-import { RecaptchaField } from "@/components/security/recaptcha-field";
+import { TurnstileField } from "@/components/security/turnstile-field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { AuthCardBrand } from "@/components/layout/auth-brand";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -132,7 +132,7 @@ export function RecruiterRegisterForm() {
               {state.message}
             </p>
           ) : null}
-          <RecaptchaField />
+          <TurnstileField />
           <SubmitButton>Suivant</SubmitButton>
         </form>
       </CardContent>

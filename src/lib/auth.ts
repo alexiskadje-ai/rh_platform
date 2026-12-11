@@ -6,7 +6,8 @@ import { sha256 } from "@/lib/crypto";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
-  session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
+  session: { strategy: "jwt", maxAge: 12 * 60 * 60 },
+  useSecureCookies: process.env.NODE_ENV === "production",
   pages: {
     signIn: "/login",
   },
@@ -51,12 +52,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           mustChangePassword: user.mustChangePassword,
           firstName: user.firstName,
           lastName: user.lastName,
+          sessionVersion: user.sessionVersion,
         };
       },
     }),
   ],
   callbacks: {
-    jwt({ token, user }) {
+    async jwt({ token, user }) {
       if (user) {
         token.sub = user.id;
         token.email = user.email;
@@ -66,6 +68,16 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.mustChangePassword = user.mustChangePassword;
         token.firstName = user.firstName;
         token.lastName = user.lastName;
+        token.sessionVersion = user.sessionVersion;
+      }
+      if (!token.sub) return token;
+      const row = await db.user.findUnique({
+        where: { id: token.sub },
+        select: { sessionVersion: true, status: true },
+      });
+      const claimed = typeof token.sessionVersion === "number" ? token.sessionVersion : 0;
+      if (!row || row.status === "SUSPENDED" || row.sessionVersion !== claimed) {
+        return null;
       }
       return token;
     },

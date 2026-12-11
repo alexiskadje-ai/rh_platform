@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { plainText } from "@/lib/security/plain-text";
 import { CONTRACT_LABELS } from "@/lib/constants";
 
 export const generateOfferSchema = z.object({
@@ -9,8 +10,8 @@ export const generateOfferSchema = z.object({
 });
 
 export const offerCopySchema = z.object({
-  description: z.string().trim().min(40),
-  requirements: z.string().trim().min(20),
+  description: z.string().trim().min(40).transform(plainText),
+  requirements: z.string().trim().min(20).transform(plainText),
 });
 
 export const generateCareerDocSchema = z.object({
@@ -27,7 +28,8 @@ export const contactSchema = z.object({
     .string()
     .trim()
     .min(12, "Précisez votre message (12 caractères minimum).")
-    .max(2000, "Le message est trop long."),
+    .max(2000, "Le message est trop long.")
+    .transform(plainText),
 });
 
 export const leaveSettingsSchema = z.object({

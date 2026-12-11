@@ -17,8 +17,11 @@ import { notify } from "@/lib/notifications";
 import { closeExpiredOffers } from "@/lib/jobs";
 import { computeMatchScore, formatLocation } from "@/lib/matching";
 import { profileCompletion } from "@/lib/profile";
+import { UploadRejected } from "@/lib/security/uploads";
 import { saveBuffer, saveUpload } from "@/lib/storage";
 import { assertSafeCvUpload } from "@/lib/upload-guard";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
 import { fieldErrorsFromZod } from "@/lib/users";
 import {
   applySchema,
@@ -234,14 +237,24 @@ export async function saveCertificationsSection(
   const existingUrls = formData.getAll("existingFileUrl").map(String);
   const files = formData.getAll("file");
 
+  const owned = new Set(
+    candidate.certifications.map((item) => item.fileUrl).filter((item): item is string => Boolean(item)),
+  );
   const rows = [];
   for (let index = 0; index < names.length; index += 1) {
     const name = names[index]?.trim();
     if (!name) continue;
     const file = files[index];
     let fileUrl: string | undefined = existingUrls[index]?.trim() || undefined;
+    if (fileUrl && !owned.has(fileUrl)) fileUrl = undefined;
     if (file instanceof File && file.size > 0) {
-      fileUrl = await saveUpload("certifications", file);
+      try {
+        fileUrl = await saveUpload("certifications", file);
+      } catch (error) {
+        return {
+          message: error instanceof UploadRejected ? error.message : "Fichier refusé.",
+        };
+      }
     }
     rows.push({
       name,
@@ -263,16 +276,26 @@ export async function saveCertificationsSection(
   return { ok: true, message: "Certifications enregistrées." };
 }
 
+async function uploadLimited(userId: string) {
+  const ip = await clientIpFromHeaders();
+  const result = await consumePair(LIMITS.upload, [`upload:ip:${ip}`, `upload:user:${userId}`]);
+  return result.ok ? null : rateLimitMessage(result.retryAfterSec);
+}
+
 export async function savePhoto(formData: FormData): Promise<ActionState> {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
+  const blocked = await uploadLimited(user.id);
+  if (blocked) return { message: blocked };
   const file = formData.get("photo");
   if (!(file instanceof File) || file.size === 0) {
     return { message: "Choisissez une image." };
   }
-  if (!file.type.startsWith("image/")) {
-    return { message: "La photo doit être une image (carré recommandé)." };
+  let photoUrl: string;
+  try {
+    photoUrl = await saveUpload("photos", file);
+  } catch (error) {
+    return { message: error instanceof UploadRejected ? error.message : "Image refusée." };
   }
-  const photoUrl = await saveUpload("photos", file);
   await db.candidate.update({
     where: { id: candidate.id },
     data: { photoUrl },
@@ -282,13 +305,15 @@ export async function savePhoto(formData: FormData): Promise<ActionState> {
 }
 
 export async function saveCvFile(formData: FormData): Promise<ActionState> {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
+  const blocked = await uploadLimited(user.id);
+  if (blocked) return { message: blocked };
   const file = formData.get("cv");
   if (!(file instanceof File) || file.size === 0) {
-    return { message: "Choisissez un PDF." };
+    return { message: "Choisissez un PDF ou un DOCX." };
   }
   const bytes = Buffer.from(await file.arrayBuffer());
-  const unsafe = assertSafeCvUpload(file, bytes);
+  const unsafe = await assertSafeCvUpload(bytes);
   if (unsafe) {
     return { message: unsafe };
   }
@@ -387,7 +412,7 @@ export async function applyToJob(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { candidate } = await requireCandidate();
+  const { user, candidate } = await requireCandidate();
   const parsed = applySchema.safeParse({
     jobOfferId: formData.get("jobOfferId"),
     coverLetter: formData.get("coverLetter") || undefined,
@@ -414,8 +439,20 @@ export async function applyToJob(
   }
   let coverLetterUrl: string | undefined;
   const coverLetterFile = formData.get("coverLetterFile");
+  const uploadedEarly = formData.get("cv");
+  if (
+    (coverLetterFile instanceof File && coverLetterFile.size > 0) ||
+    (uploadedEarly instanceof File && uploadedEarly.size > 0)
+  ) {
+    const blocked = await uploadLimited(user.id);
+    if (blocked) return { message: blocked };
+  }
   if (coverLetterFile instanceof File && coverLetterFile.size > 0) {
-    coverLetterUrl = await saveUpload("cover-letters", coverLetterFile);
+    try {
+      coverLetterUrl = await saveUpload("cover-letters", coverLetterFile);
+    } catch (error) {
+      return { message: error instanceof UploadRejected ? error.message : "Fichier refusé." };
+    }
   }
   if (offer.coverLetterRequired && !parsed.data.coverLetter && !coverLetterUrl) {
     return { errors: { coverLetter: ["La lettre de motivation est obligatoire (texte ou fichier)."] } };
@@ -425,7 +462,7 @@ export async function applyToJob(
   const uploaded = formData.get("cv");
   if (uploaded instanceof File && uploaded.size > 0) {
     const bytes = Buffer.from(await uploaded.arrayBuffer());
-    const unsafe = assertSafeCvUpload(uploaded, bytes);
+    const unsafe = await assertSafeCvUpload(bytes);
     if (unsafe) return { message: unsafe };
     cvUrl = await saveBuffer("cv", uploaded.name, bytes, "application/pdf");
   }
@@ -464,7 +501,8 @@ export async function applyToJob(
     ) {
       return { message: "Vous avez déjà postulé à cette offre." };
     }
-    throw error;
+    console.error("[candidature]", error);
+    return { message: "La candidature n'a pas pu être enregistrée." };
   }
 
   const recruiters = await db.user.findMany({

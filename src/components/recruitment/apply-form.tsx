@@ -25,7 +25,7 @@ export function ApplyForm({
       <input type="hidden" name="jobOfferId" value={jobOfferId} />
       <div className="space-y-2">
         <Label htmlFor="cv">CV utilisé</Label>
-        <Input id="cv" name="cv" type="file" accept="application/pdf" required={!hasCv} />
+        <Input id="cv" name="cv" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required={!hasCv} />
         {hasCv ? (
           <p className="text-xs text-muted-foreground">
             Laissez vide pour utiliser le CV de votre profil.
@@ -35,7 +35,7 @@ export function ApplyForm({
       <div className="space-y-2">
         <Label htmlFor="coverLetter">Lettre de motivation</Label>
         <Textarea id="coverLetter" name="coverLetter" />
-        <Input id="coverLetterFile" name="coverLetterFile" type="file" />
+        <Input id="coverLetterFile" name="coverLetterFile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
         <p className="text-xs text-muted-foreground">
           Texte ou fichier{coverLetterRequired ? " — obligatoire" : " — optionnel"}.
         </p>

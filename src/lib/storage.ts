@@ -8,12 +8,16 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { fileDownloadPath } from "@/lib/security/file-ref";
+import {
+  acceptUpload,
+  policyForFolder,
+  UploadRejected,
+  type AcceptedUpload,
+} from "@/lib/security/uploads";
 
-const UPLOAD_ROOT = path.join(process.cwd(), "public", "uploads");
-
-function safeName(name: string) {
-  return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
-}
+const PRIVATE_ROOT = path.join(process.cwd(), "storage", "private");
+const LEGACY_ROOT = path.join(process.cwd(), "public", "uploads");
 
 function s3Config() {
   const endpoint = process.env.S3_ENDPOINT?.trim();
@@ -57,52 +61,64 @@ function getS3() {
   return client;
 }
 
-export function buildObjectKey(folder: string, originalName: string) {
-  const ext = path.extname(originalName) || "";
-  return `${folder}/${Date.now()}-${randomBytes(4).toString("hex")}-${safeName(originalName || `file${ext}`)}`;
+export function buildObjectKey(folder: string, extension: string) {
+  const ext = extension.startsWith(".") ? extension : `.${extension}`;
+  if (!/^\.[a-z0-9]{2,8}$/.test(ext)) {
+    throw new UploadRejected("Extension invalide.");
+  }
+  if (!/^[a-z0-9][a-z0-9/_-]{0,80}$/.test(folder)) {
+    throw new UploadRejected("Dossier invalide.");
+  }
+  return `${folder}/${randomBytes(16).toString("hex")}${ext}`;
 }
 
 function storedUrlFromKey(key: string) {
   if (isS3Enabled()) return `s3://${s3Config().bucket}/${key}`;
-  return `/uploads/${key}`;
+  return `private://${key}`;
 }
 
 export function isS3Stored(fileUrl: string) {
   return fileUrl.startsWith("s3://");
 }
 
-export async function saveBuffer(
-  folder: string,
-  filename: string,
-  bytes: Buffer,
-  contentType: string,
-) {
-  const key = buildObjectKey(folder, filename);
+async function writeAccepted(folder: string, accepted: AcceptedUpload) {
+  const key = buildObjectKey(folder, accepted.extension);
+  const disposition =
+    accepted.kind === "pdf" || accepted.kind === "docx" ? "attachment" : "inline";
   if (isS3Enabled()) {
     await getS3().send(
       new PutObjectCommand({
         Bucket: s3Config().bucket,
         Key: key,
-        Body: bytes,
-        ContentType: contentType,
+        Body: accepted.bytes,
+        ContentType: accepted.contentType,
+        ContentDisposition: `${disposition}; filename="fichier${accepted.extension}"`,
       }),
     );
     return storedUrlFromKey(key);
   }
-  const absolute = path.join(process.cwd(), "public", "uploads", key);
+  const absolute = path.join(PRIVATE_ROOT, key);
   await mkdir(path.dirname(absolute), { recursive: true });
-  await writeFile(absolute, bytes);
+  await writeFile(absolute, accepted.bytes);
   return storedUrlFromKey(key);
+}
+
+export async function saveBuffer(
+  folder: string,
+  _filename: string,
+  bytes: Buffer,
+  _contentType: string,
+) {
+  const accepted = await acceptUpload(bytes, "document");
+  if (!accepted.ok) throw new UploadRejected(accepted.message);
+  return writeAccepted(folder, accepted);
 }
 
 export async function saveUpload(folder: string, file: File) {
   const bytes = Buffer.from(await file.arrayBuffer());
-  return saveBuffer(
-    folder,
-    file.name,
-    bytes,
-    file.type || "application/octet-stream",
-  );
+  const accepted = await acceptUpload(bytes, policyForFolder(folder));
+  if (!accepted.ok) throw new UploadRejected(accepted.message);
+  return writeAccepted(folder, accepted);
 }
 
 export async function createPresignedUpload(input: {
@@ -110,7 +126,8 @@ export async function createPresignedUpload(input: {
   filename: string;
   contentType: string;
 }) {
-  const key = buildObjectKey(input.folder, input.filename);
+  const extension = input.contentType === "video/webm" ? ".webm" : ".mp4";
+  const key = buildObjectKey(input.folder, extension);
   if (!isS3Enabled()) {
     return {
       mode: "local" as const,
@@ -139,29 +156,48 @@ export async function createPresignedUpload(input: {
 export async function displayUploadUrl(fileUrl: string | null | undefined) {
   const value = fileUrl?.trim() ?? "";
   if (!value) return null;
-  return createPresignedDownload(value);
+  return fileDownloadPath(value);
+}
+
+function isVideoKey(fileUrl: string) {
+  return fileUrl.includes("/courses/videos/");
 }
 
 export async function createPresignedDownload(fileUrl: string) {
-  if (!isS3Stored(fileUrl)) return fileUrl;
+  if (!(isVideoKey(fileUrl) && isS3Stored(fileUrl))) {
+    return fileDownloadPath(fileUrl);
+  }
   const key = fileUrl.replace(/^s3:\/\/[^/]+\//, "");
+  const webm = key.endsWith(".webm");
   return getSignedUrl(
     getS3(),
-    new GetObjectCommand({ Bucket: s3Config().bucket, Key: key }),
+    new GetObjectCommand({
+      Bucket: s3Config().bucket,
+      Key: key,
+      ResponseContentType: webm ? "video/webm" : "video/mp4",
+      ResponseContentDisposition: `inline; filename="${webm ? "video.webm" : "video.mp4"}"`,
+    }),
     { expiresIn: 60 * 10 },
   );
 }
 
-export function resolveUploadPath(fileUrl: string) {
-  if (!fileUrl.startsWith("/uploads/")) {
-    throw new Error("Fichier introuvable.");
-  }
-  const root = path.join(UPLOAD_ROOT);
-  const absolute = path.resolve(process.cwd(), "public", fileUrl.replace(/^\/+/, ""));
-  if (!absolute.startsWith(root)) {
+function resolveInside(root: string, key: string) {
+  const absolute = path.resolve(root, key);
+  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+  if (absolute !== root && !absolute.startsWith(prefix)) {
     throw new Error("Fichier introuvable.");
   }
   return absolute;
+}
+
+export function resolveUploadPath(fileUrl: string) {
+  if (fileUrl.startsWith("private://")) {
+    return resolveInside(PRIVATE_ROOT, fileUrl.slice("private://".length));
+  }
+  if (fileUrl.startsWith("/uploads/")) {
+    return resolveInside(LEGACY_ROOT, fileUrl.slice("/uploads/".length));
+  }
+  throw new Error("Fichier introuvable.");
 }
 
 export async function readUploadBuffer(fileUrl: string) {

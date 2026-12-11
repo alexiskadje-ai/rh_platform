@@ -1,10 +1,27 @@
 import { z } from "zod";
 
+const WEAK_PASSWORDS = new Set([
+  "password",
+  "password1",
+  "azerty123",
+  "azerty1234",
+  "12345678",
+  "123456789",
+  "motdepasse",
+  "motdepasse1",
+  "qwerty123",
+  "admin123",
+  "changeme1",
+]);
+
 const passwordSchema = z
   .string()
   .min(8, "Le mot de passe doit contenir au moins 8 caractères.")
   .regex(/[A-Z]/, "Le mot de passe doit contenir au moins une majuscule.")
-  .regex(/[0-9]/, "Le mot de passe doit contenir au moins un chiffre.");
+  .regex(/[0-9]/, "Le mot de passe doit contenir au moins un chiffre.")
+  .refine((value) => !WEAK_PASSWORDS.has(value.toLowerCase()), {
+    message: "Ce mot de passe est trop courant.",
+  });
 
 export const phoneSchema = z
   .string()

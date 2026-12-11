@@ -5,6 +5,10 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/dal";
 import { recaptchaFailed, RECAPTCHA_REQUIRED_MESSAGE } from "@/lib/recaptcha";
+import { LIMITS, rateLimitMessage } from "@/lib/security/limits";
+import { clientIpFromHeaders, consumePair } from "@/lib/security/rate-limit";
+import { sha256 } from "@/lib/crypto";
+import { turnstileFailed, TURNSTILE_REQUIRED_MESSAGE } from "@/lib/security/turnstile";
 import { sendEmail } from "@/lib/notify";
 import { supportEmail } from "@/lib/mail";
 import { fieldErrorsFromZod } from "@/lib/users";
@@ -211,6 +215,9 @@ export async function submitContactMessage(
   formData: FormData,
 ): Promise<ContentActionState> {
   if (honeypotBlocked(formData)) return { message: "Soumission invalide." };
+  if (await turnstileFailed(formData)) {
+    return { message: TURNSTILE_REQUIRED_MESSAGE };
+  }
 
   const parsed = contactSchema.safeParse({
     name: formData.get("name"),
@@ -220,6 +227,11 @@ export async function submitContactMessage(
     message: formData.get("message"),
   });
   if (!parsed.success) return { errors: fieldErrorsFromZod(parsed.error) };
+
+  const ip = await clientIpFromHeaders();
+  const idKey = sha256(parsed.data.email.toLowerCase()).slice(0, 16);
+  const limited = await consumePair(LIMITS.message, [`contact:ip:${ip}`, `contact:id:${idKey}`]);
+  if (!limited.ok) return { message: rateLimitMessage(limited.retryAfterSec) };
 
   await db.contactMessage.create({
     data: {

@@ -1,4 +1,5 @@
 import { LoginForm } from "@/components/auth/auth-forms";
+import { safeInternalPath } from "@/lib/security/redirect";
 import { AuthHeroBrand } from "@/components/layout/auth-brand";
 import { FadeIn } from "@/components/motion/reveal";
 import { COMPANY_SLOGAN } from "@/lib/company";
@@ -23,7 +24,7 @@ export default async function LoginPage({
         </p>
       </FadeIn>
       <FadeIn delay={0.1} className="flex justify-center md:justify-end">
-        <LoginForm callbackUrl={callbackUrl} />
+        <LoginForm callbackUrl={safeInternalPath(callbackUrl) ?? undefined} />
       </FadeIn>
     </main>
   );

@@ -56,6 +56,7 @@ export function candidateSpaceLinks(): NavLink[] {
     { href: "/candidate/achats", label: "Mes achats" },
     { href: "/candidate/notifications", label: "Notifications" },
     { href: "/settings/security", label: "Paramètres" },
+    { href: "/settings/donnees", label: "Mes données" },
   ];
 }
 
@@ -67,6 +68,7 @@ export function recruiterSpaceLinks(erp = false): NavLink[] {
     { href: "/company/conseiller", label: "Conseiller RH" },
     { href: "/company/utilisateurs", label: "Utilisateurs internes" },
     { href: "/settings/security", label: "Sécurité / 2FA" },
+    { href: "/settings/donnees", label: "Mes données" },
   ];
   if (erp) items.push({ href: "/api/erp/sso", label: "Ouvrir l'ERP" });
   return items;

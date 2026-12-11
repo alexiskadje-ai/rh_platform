@@ -36,6 +36,18 @@ export function FileUrlField({
     const file = event.target.files?.[0];
     if (!file) return;
     setStatus("Envoi…");
+    if (folder !== "courses/videos") {
+      const local = new FormData();
+      local.set("folder", folder);
+      local.set("file", file);
+      const uploaded = await uploadLocalFile(local);
+      if (!uploaded.fileUrl) {
+        setStatus(uploaded.message ?? "Échec de l'envoi.");
+        return;
+      }
+      ready(uploaded.fileUrl);
+      return;
+    }
     const meta = new FormData();
     meta.set("folder", folder);
     meta.set("filename", file.name);

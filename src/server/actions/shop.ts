@@ -130,7 +130,7 @@ export async function checkoutCart(
   }
 
   const existing = await db.order.findFirst({
-    where: { userId: user.id, status: "pending" },
+    where: { userId: user.id, status: "pending", payment: { is: null } },
     orderBy: { createdAt: "desc" },
   });
 

@@ -9,6 +9,7 @@ import { setUserStatus } from "@/server/actions/admin";
 import { setCompanyErpLinked } from "@/server/actions/erp";
 import { isErpIntegrationEnabled } from "@/lib/erp/access";
 import { selectFieldClass } from "@/lib/ui";
+import { LIMITS } from "@/lib/security/limits";
 
 const STATUS_LABELS: Record<UserStatus, string> = {
   ACTIVE: "Actif",
@@ -50,7 +51,7 @@ export default async function AdminUsersPage({
     },
     include: { company: { select: { id: true, name: true, erpLinked: true } } },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: LIMITS.maxPageSize,
   });
 
   return (

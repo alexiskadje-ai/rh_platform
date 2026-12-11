@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 const BCRYPT_ROUNDS = 12;
@@ -25,7 +25,7 @@ export function generateTemporaryPassword() {
 }
 
 export function generateOtp() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(0, 1_000_000).toString().padStart(6, "0");
 }
 
 export function sha256(value: string) {

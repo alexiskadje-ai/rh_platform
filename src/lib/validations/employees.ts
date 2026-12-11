@@ -1,4 +1,17 @@
 import { z } from "zod";
+import { isStoredFileRef, storedKey } from "@/lib/security/file-ref";
+
+function optionalFolderFile(prefix: string) {
+  return z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined)
+    .refine(
+      (value) => !value || (isStoredFileRef(value) && storedKey(value).startsWith(`${prefix}/`)),
+      "Fichier invalide.",
+    );
+}
 
 const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -41,7 +54,7 @@ export const leaveRequestSchema = z
     startDate: z.string().min(1),
     endDate: z.string().min(1),
     reason: z.string().trim().optional(),
-    justificationUrl: z.string().optional(),
+    justificationUrl: optionalFolderFile("leaves"),
   })
   .refine((data) => data.endDate >= data.startDate, {
     message: "La date de fin doit être postérieure ou égale au début.",
@@ -65,7 +78,7 @@ export const absenceSchema = z
     endDate: z.string().min(1),
     reason: z.enum(["MALADIE", "IMPREVU", "AUTRE"]),
     details: z.string().trim().optional(),
-    justificationUrl: z.string().optional(),
+    justificationUrl: optionalFolderFile("absences"),
   })
   .refine((data) => data.endDate >= data.startDate, {
     message: "La date de fin doit être postérieure ou égale au début.",

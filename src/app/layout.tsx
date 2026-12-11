@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -40,7 +41,10 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
   },
   icons: {
-    icon: [{ url: "/pwa/site/icon-192.png", sizes: "192x192", type: "image/png" }],
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/pwa/site/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
     apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
   openGraph: {
@@ -62,7 +66,7 @@ export default function RootLayout({
   return (
     <html
       lang="fr"
-      data-scroll-behavior="smooth"
+      data-scroll-behavior="auto"
       className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col font-sans">
@@ -72,11 +76,15 @@ export default function RootLayout({
         >
           Aller au contenu
         </a>
-        <SiteHeader />
+        <Suspense fallback={<div className="fixed inset-x-0 top-0 z-50 h-[4.25rem] border-b border-border/70 bg-background" />}>
+          <SiteHeader />
+        </Suspense>
         <div id="contenu-principal" className="flex flex-1 flex-col pt-[4.25rem]">
           {children}
         </div>
-        <SiteFooter />
+        <Suspense fallback={null}>
+          <SiteFooter />
+        </Suspense>
         <DeferredChrome />
         <PwaRegister scope="/" />
       </body>

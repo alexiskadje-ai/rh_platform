@@ -33,7 +33,7 @@ export function CvImportReview() {
         </CardHeader>
         <CardContent>
           <form action={parseAction} className="space-y-3">
-            <Input name="cv" type="file" accept="application/pdf" />
+            <Input name="cv" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             <SubmitButton pendingLabel="Analyse en cours…">Extraire le profil</SubmitButton>
           </form>
           {parseState.message && !parseState.ok ? (

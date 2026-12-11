@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PasswordStrength } from "@/components/auth/password-strength";
-import { RecaptchaField } from "@/components/security/recaptcha-field";
+import { TurnstileField } from "@/components/security/turnstile-field";
 import { useState } from "react";
 
 export function RequestPasswordResetForm() {
@@ -25,7 +25,7 @@ export function RequestPasswordResetForm() {
         <AuthCardBrand />
         <CardTitle className="text-center">Mot de passe oublié</CardTitle>
         <CardDescription className="text-center">
-          Indiquez l&apos;e-mail du compte. Si un compte existe, un lien valable 1 heure sera envoyé.
+          Indiquez l&apos;e-mail du compte. Si un compte existe, un lien valable 30 minutes sera envoyé.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -41,7 +41,7 @@ export function RequestPasswordResetForm() {
               ) : null}
             </div>
             {state.message ? <p className="text-sm text-destructive">{state.message}</p> : null}
-            <RecaptchaField />
+            <TurnstileField />
             <SubmitButton>Envoyer le lien</SubmitButton>
           </form>
         )}

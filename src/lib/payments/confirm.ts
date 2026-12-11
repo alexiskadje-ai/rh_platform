@@ -6,6 +6,8 @@ import { formatFcfa } from "@/lib/shop";
 import { grantPaidOrderEntitlements } from "@/lib/entitlements";
 import { renderInvoicePdf } from "@/lib/payments/invoice";
 import { pushErpInvoice } from "@/lib/erp/invoice";
+import { writePaymentAudit } from "@/lib/payments/audit";
+import { recordAudit } from "@/lib/security/audit-log";
 import { activateRecruiterPackPayment } from "@/lib/payments/recruiter-pack";
 import { parseRecruiterPackReference } from "@/lib/recruiter-pack-reference";
 
@@ -40,7 +42,7 @@ export async function confirmPaidPayment(
     return activateRecruiterPackPayment(payment.id, options);
   }
   if (!payment.order) return null;
-  if (payment.status === PAYMENT_STATUS.paid && payment.invoiceUrl) {
+  if (payment.status === PAYMENT_STATUS.paid) {
     return payment;
   }
 
@@ -73,8 +75,11 @@ export async function confirmPaidPayment(
   );
 
   const updated = await db.$transaction(async (tx) => {
-    const next = await tx.payment.update({
-      where: { id: payment.id },
+    const claimed = await tx.payment.updateMany({
+      where: {
+        id: payment.id,
+        status: { in: ["pending", "processing", "failed", "expired"] },
+      },
       data: {
         status: PAYMENT_STATUS.paid,
         invoiceUrl,
@@ -82,21 +87,43 @@ export async function confirmPaidPayment(
         failureReason: null,
       },
     });
-    await tx.order.update({
-      where: { id: order.id },
+    if (claimed.count !== 1) return null;
+    await tx.order.updateMany({
+      where: { id: order.id, status: { not: PAYMENT_STATUS.paid } },
       data: { status: PAYMENT_STATUS.paid },
     });
-    return next;
+    await grantPaidOrderEntitlements(
+      { userId: order.userId, items: order.items },
+      tx,
+    );
+    await writePaymentAudit(tx, {
+      paymentId: payment.id,
+      reference: payment.reference,
+      status: PAYMENT_STATUS.paid,
+      amount: payment.amount,
+      currency: payment.currency || "XAF",
+      source: "notchpay-verify",
+    });
+    return tx.payment.findUnique({ where: { id: payment.id } });
+  });
+  if (!updated) return payment;
+  await recordAudit({
+    action: "payment.status",
+    entity: "Payment",
+    entityId: payment.id,
+    userId: order.userId,
+    metadata: {
+      reference: payment.reference,
+      status: PAYMENT_STATUS.paid,
+      amount: payment.amount,
+      currency: payment.currency || "XAF",
+      provider: payment.provider,
+    },
   });
 
   if (lateLocal) {
     console.warn("[notchpay] paiement confirmé après échec local", { reference: payment.reference });
   }
-
-  await grantPaidOrderEntitlements({
-    userId: order.userId,
-    items: order.items,
-  });
 
   await notify(order.userId, "PAYMENT_CONFIRMED", {
     firstName: order.user.firstName,
@@ -133,14 +160,31 @@ export async function markPaymentFailed(paymentId: string, reason?: string) {
   if (!payment || payment.status === PAYMENT_STATUS.paid) return payment;
 
   const failureReason = reason?.slice(0, 240) || "Paiement refusé par l'opérateur.";
+  const audit = () =>
+    recordAudit({
+      action: "payment.status",
+      entity: "Payment",
+      entityId: payment.id,
+      userId: payment.order?.userId ?? null,
+      metadata: {
+        reference: payment.reference,
+        status: PAYMENT_STATUS.failed,
+        amount: payment.amount,
+        currency: payment.currency || "XAF",
+        provider: payment.provider,
+      },
+    });
+
   if (!payment.order) {
-    return db.payment.update({
+    const updated = await db.payment.update({
       where: { id: payment.id },
       data: {
         status: PAYMENT_STATUS.failed,
         failureReason,
       },
     });
+    await audit();
+    return updated;
   }
 
   const [updated] = await db.$transaction([
@@ -156,6 +200,7 @@ export async function markPaymentFailed(paymentId: string, reason?: string) {
       data: { status: PAYMENT_STATUS.failed },
     }),
   ]);
+  await audit();
   return updated;
 }
 

@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { collapseMotion } from "@/lib/animations";
 import type { NavLink } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
@@ -105,13 +103,11 @@ export function PartnerMenu({
         Partenaire
         <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      <AnimatePresence>
-        {open ? (
-          <motion.div
+      {open ? (
+          <div
             id={menuId}
             role="menu"
             aria-label="Partenaire"
-            {...collapseMotion}
             className={cn(
               "z-50 mt-2 overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-lg",
               placement === "overlay" ? "absolute right-0 w-64" : "relative w-full",
@@ -146,9 +142,8 @@ export function PartnerMenu({
                 {item.label}
               </a>
             ))}
-          </motion.div>
+          </div>
         ) : null}
-      </AnimatePresence>
     </div>
   );
 }

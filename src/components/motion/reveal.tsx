@@ -1,28 +1,23 @@
-"use client";
-
-import { motion, type HTMLMotionProps } from "framer-motion";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const ease = [0.22, 1, 0.36, 1] as const;
-
+/** Short CSS entrance. Keeps the shared layout off the framer-motion compile path. */
 export function FadeIn({
   className,
   children,
   delay = 0,
-  y = 28,
+  y = 18,
+  style,
   ...props
-}: HTMLMotionProps<"div"> & { delay?: number; y?: number }) {
+}: ComponentProps<"div"> & { delay?: number; y?: number }) {
   return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.7, delay, ease }}
+    <div
+      className={cn("pes-rise", className)}
+      style={{ ...style, animationDelay: `${delay}s`, ["--pes-rise" as string]: `${y}px` }}
       {...props}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -32,24 +27,13 @@ export function Stagger({
   delay = 0,
 }: {
   className?: string;
-  children: React.ReactNode;
+  children: ReactNode;
   delay?: number;
 }) {
   return (
-    <motion.div
-      className={className}
-      initial="hidden"
-      whileInView="show"
-      viewport={{ once: true, margin: "-60px" }}
-      variants={{
-        hidden: {},
-        show: {
-          transition: { staggerChildren: 0.09, delayChildren: delay },
-        },
-      }}
-    >
+    <div className={cn("pes-stagger", className)} style={{ animationDelay: `${delay}s` }}>
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -58,17 +42,7 @@ export function StaggerItem({
   children,
 }: {
   className?: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
-  return (
-    <motion.div
-      className={cn(className)}
-      variants={{
-        hidden: { opacity: 0, y: 22 },
-        show: { opacity: 1, y: 0, transition: { duration: 0.55, ease } },
-      }}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={cn("pes-rise", className)}>{children}</div>;
 }

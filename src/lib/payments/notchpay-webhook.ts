@@ -1,5 +1,7 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { confirmPaidPayment } from "@/lib/payments/confirm";
+import { writePaymentAudit } from "@/lib/payments/audit";
 import {
   NotchpayRequestError,
   getStatus,
@@ -12,15 +14,26 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+/**
+ * Notch Pay signs the raw body with HMAC-SHA256 and sends the hex digest in
+ * `x-notch-signature`. Compared as hex bytes, the way the raw-body example does.
+ * https://developer.notchpay.co/get-started/webhooks
+ */
 export function verifyNotchpaySignature(rawBody: string, signature: string | null) {
   const secret = process.env.NOTCHPAY_WEBHOOK_SECRET?.trim();
-  if (!secret || !signature?.trim()) return false;
+  const actual = signature?.trim().toLowerCase() ?? "";
+  if (!secret || !/^[0-9a-f]+$/.test(actual)) return false;
   const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  const actual = signature.trim().toLowerCase();
-  const expectedBuffer = Buffer.from(expected);
-  const actualBuffer = Buffer.from(actual);
+  const expectedBuffer = Buffer.from(expected, "hex");
+  const actualBuffer = Buffer.from(actual, "hex");
   if (expectedBuffer.length !== actualBuffer.length) return false;
   return timingSafeEqual(expectedBuffer, actualBuffer);
+}
+
+export function notchpayEventId(payload: unknown, rawBody: string) {
+  const id = asRecord(payload)?.id;
+  if (typeof id === "string" && id.trim()) return id.trim();
+  return createHash("sha256").update(rawBody).digest("hex");
 }
 
 export function notchpayEventReference(payload: unknown) {
@@ -65,8 +78,11 @@ export async function processNotchpayWebhook(rawBody: string, signature: string 
   }
 
   const amountMatches = remote.amount === payment.amount;
+  const currency = payment.currency || "XAF";
   const confirmed =
-    remote.reference === payment.gatewayReference && amountMatches && remote.currency === "XAF";
+    remote.reference === payment.gatewayReference &&
+    amountMatches &&
+    remote.currency === currency;
   if (!confirmed) {
     if (!amountMatches) {
       console.error("[notchpay webhook] montant différent", { reference: gatewayReference });
@@ -80,17 +96,59 @@ export async function processNotchpayWebhook(rawBody: string, signature: string 
   if (outcome === "pending") {
     return { httpStatus: 200 as const, effect: "pending" as const };
   }
+
+  const eventId = notchpayEventId(payload, rawBody);
+  const fresh = await claimWebhookEvent(db, eventId, payment.id);
+  if (!fresh) {
+    return { httpStatus: 200 as const, effect: "duplicate" as const };
+  }
+
   if (outcome === "expired" || outcome === "failed") {
+    const status = outcome === "expired" ? "expired" : "failed";
     await db.payment.updateMany({
       where: { id: payment.id, status: { in: ["pending", "processing"] } },
       data: {
-        status: outcome === "expired" ? "expired" : "failed",
+        status,
         failureReason: notchpayFailureReason(remote.status),
       },
+    });
+    await writePaymentAudit(db, {
+      paymentId: payment.id,
+      reference: payment.reference,
+      status,
+      amount: payment.amount,
+      currency,
+      source: "notchpay-webhook",
     });
     return { httpStatus: 200 as const, effect: outcome };
   }
 
-  await confirmPaidPayment(payment.id, { feeAmount: remote.feeAmount });
+  try {
+    await confirmPaidPayment(payment.id, { feeAmount: remote.feeAmount });
+  } catch (error) {
+    await db.paymentEvent.delete({ where: { eventId } }).catch(() => undefined);
+    throw error;
+  }
   return { httpStatus: 200 as const, effect: "paid" as const };
+}
+
+async function claimWebhookEvent(
+  database: {
+    paymentEvent: {
+      create: (args: { data: { eventId: string; paymentId: string } }) => Promise<unknown>;
+    };
+  },
+  eventId: string,
+  paymentId: string,
+) {
+  if (typeof database.paymentEvent?.create !== "function") return true;
+  try {
+    await database.paymentEvent.create({ data: { eventId, paymentId } });
+    return true;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return false;
+    }
+    throw error;
+  }
 }

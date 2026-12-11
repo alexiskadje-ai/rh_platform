@@ -9,6 +9,9 @@ import { FIRST_LOGIN_PATH, RECRUITER_ONBOARDING_PACK_PATH } from "@/lib/config/r
 import { ROLE_HOME } from "@/lib/constants";
 import { blockedPublicRedirect } from "@/lib/nav";
 import { isPwaInstallAsset } from "@/lib/pwa/assets";
+import { applyCorsHeaders, isAllowedOrigin } from "@/lib/security/cors";
+import { LIMITS } from "@/lib/security/limits";
+import { rejectCrossSiteMutation } from "@/lib/security/origin";
 import type { Role } from "@prisma/client";
 
 /** Auth.js session cookies — presence means we may need JWT decode; absence skips auth(). */
@@ -77,9 +80,37 @@ async function recruiterGateState(userId: string) {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/uploads" || pathname.startsWith("/uploads/")) {
+    return new NextResponse(null, { status: 404 });
+  }
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
 
-  if (pathname.startsWith("/api/webhooks/")) {
-    return NextResponse.next();
+  if (pathname.startsWith("/api/")) {
+    const origin = request.headers.get("origin");
+    if (origin && !isAllowedOrigin(origin)) {
+      return NextResponse.json({ error: "Origine refusée." }, { status: 403 });
+    }
+    if (origin && request.method === "OPTIONS") {
+      return applyCorsHeaders(new NextResponse(null, { status: 204 }), origin);
+    }
+    const cap = pathname.startsWith("/api/webhooks/")
+      ? LIMITS.maxWebhookBodyBytes
+      : LIMITS.maxJsonBodyBytes;
+    if (Number.isFinite(contentLength) && contentLength > cap) {
+      const tooLarge = new NextResponse(null, { status: 413 });
+      return origin ? applyCorsHeaders(tooLarge, origin) : tooLarge;
+    }
+    const crossSite = rejectCrossSiteMutation(request);
+    if (crossSite) return origin ? applyCorsHeaders(crossSite, origin) : crossSite;
+    const { rejectIfApiLimited } = await import("@/lib/security/api-limit");
+    const limited = await rejectIfApiLimited(request);
+    if (limited) return origin ? applyCorsHeaders(limited, origin) : limited;
+    const next = NextResponse.next();
+    return origin ? applyCorsHeaders(next, origin) : next;
+  }
+
+  if (Number.isFinite(contentLength) && contentLength > LIMITS.maxActionBodyBytes) {
+    return new NextResponse(null, { status: 413 });
   }
 
   if (isPwaInstallAsset(pathname)) {
@@ -196,6 +227,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/api/:path*",
+    "/uploads/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|uploads|.*\\.(?:svg|png|jpg|jpeg|gif|webp|pdf)$).*)",
   ],
 };

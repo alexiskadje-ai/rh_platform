@@ -37,12 +37,29 @@ const nodeOnlyPackages = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  poweredByHeader: false,
   serverExternalPackages: nodeOnlyPackages,
   // Dev uses Turbopack (native compiler). The webpack() hook below stays for
   // `next build --webpack` if Windows cannot load that binary.
   turbopack: {},
   experimental: {
     optimizePackageImports: ["lucide-react", "framer-motion", "recharts"],
+    // Reuse a page the visitor just opened instead of compiling and fetching it again.
+    staleTimes: { dynamic: 30, static: 180 },
+    serverActions: {
+      bodySizeLimit: "6mb",
+      // Extra hosts allowed in addition to the request host. Next still checks Origin.
+      allowedOrigins: [
+        "localhost:3000",
+        "127.0.0.1:3000",
+        "pes-rh.com",
+        "www.pes-rh.com",
+        "pes-rh.net",
+        "pes-rh.online",
+        "pes-rh.pro",
+        "pes-rh.site",
+      ],
+    },
   },
   async headers() {
     return [

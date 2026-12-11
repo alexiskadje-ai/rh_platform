@@ -15,6 +15,7 @@ import {
   type ActionState,
 } from "@/server/actions/recruitment";
 import { AVAILABILITY_OPTIONS, CAMEROON_REGIONS, CONTRACT_LABELS } from "@/lib/constants";
+import { fileDownloadPath } from "@/lib/security/file-ref";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -91,12 +92,12 @@ function PhotoSection({ photoUrl }: { photoUrl: string | null }) {
         >
           {photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoUrl} alt="" className="size-20 rounded-full object-cover" />
+            <img src={fileDownloadPath(photoUrl)} alt="" className="size-20 rounded-full object-cover" />
           ) : (
             <div className="size-20 rounded-full bg-muted" />
           )}
           <div className="space-y-2">
-            <Input name="photo" type="file" accept="image/*" required />
+            <Input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required />
             <SubmitButton>Enregistrer la photo</SubmitButton>
           </div>
         </form>
@@ -463,9 +464,9 @@ function CertificationsSection({
                 <Input name="year" placeholder="Année" defaultValue={current?.year ?? ""} />
                 <input type="hidden" name="existingFileUrl" defaultValue={current?.fileUrl ?? ""} />
                 <div className="space-y-1">
-                  <Input name="file" type="file" />
+                  <Input name="file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                   {current?.fileUrl ? (
-                    <a href={current.fileUrl} className="text-xs text-primary underline" target="_blank">
+                    <a href={fileDownloadPath(current.fileUrl)} className="text-xs text-primary underline" target="_blank">
                       Fichier actuel
                     </a>
                   ) : null}
@@ -490,7 +491,7 @@ function CvSection({ cvUrl }: { cvUrl: string | null }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>CV (PDF)</CardTitle>
+        <CardTitle>CV (PDF ou DOCX)</CardTitle>
       </CardHeader>
       <CardContent>
         <form
@@ -500,11 +501,11 @@ function CvSection({ cvUrl }: { cvUrl: string | null }) {
           className="space-y-3"
         >
           {cvUrl ? (
-            <a href={cvUrl} className="text-sm text-primary underline" target="_blank">
+            <a href={fileDownloadPath(cvUrl)} className="text-sm text-primary underline" target="_blank">
               CV actuel
             </a>
           ) : null}
-          <Input name="cv" type="file" accept="application/pdf" required />
+          <Input name="cv" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required />
           <SubmitButton>Enregistrer le CV</SubmitButton>
         </form>
       </CardContent>
